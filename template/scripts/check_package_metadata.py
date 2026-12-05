@@ -13,9 +13,8 @@ is the one in use::
 
 ``source`` reads ``[project].classifiers`` from ``pyproject.toml``. ``dist``
 reads the classifiers a wheel (``*.dist-info/METADATA``) or a source
-distribution (``PKG-INFO``) actually ships, which also covers metadata that a
-build backend supplies dynamically. It is a development tool, not a runtime
-API of the generated package.
+distribution (``PKG-INFO``) actually ships, including dynamic metadata. It is
+a development tool, not a runtime API of the generated package.
 """
 
 import collections
@@ -38,6 +37,7 @@ app = cyclopts.App(help=__doc__)
 WHEEL_METADATA_PATTERN = re.compile(r"[^/]+\.dist-info/METADATA")
 SDIST_METADATA_PATTERN = re.compile(r"[^/]+/PKG-INFO")
 DISTRIBUTION_SUFFIXES = (".whl", ".tar.gz")
+HEADER_FOLD = re.compile(r"\r?\n(?=[ \t])")
 METADATA_ERRORS = (OSError, ValueError, KeyError, zipfile.BadZipFile, tarfile.TarError)
 
 
@@ -49,8 +49,7 @@ def _vocabulary_problem(name: str) -> str | None:
     str | None
         The diagnostic, or ``None`` when the classifier is valid.
     """
-    # Deprecated classifiers are absent from ``classifiers``, so test them
-    # first to name the replacement rather than call them unknown.
+    # Deprecated names are absent from ``classifiers``: test them first.
     if name in trove_classifiers.deprecated_classifiers:
         replacements = trove_classifiers.deprecated_classifiers[name]
         advice = (
@@ -104,10 +103,12 @@ def metadata_classifiers(metadata_text: str) -> list[str]:
     Returns
     -------
     list[str]
-        Every ``Classifier`` value, in file order.
+        Every ``Classifier`` value, in file order. The default parser keeps the
+        line breaks of folded headers, so they are removed here.
     """
     message = email.parser.HeaderParser().parsestr(metadata_text)
-    return [str(value) for value in message.get_all("Classifier", [])]
+    values = message.get_all("Classifier", [])
+    return [HEADER_FOLD.sub("", str(value)).strip() for value in values]
 
 
 def _single_member(names: cabc.Iterable[str], pattern: re.Pattern[str]) -> str:
