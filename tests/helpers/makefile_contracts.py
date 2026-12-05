@@ -97,13 +97,7 @@ def _assert_makefile_contracts(*, makefile: str, use_rust: bool) -> None:
     lint_rule = re.search(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
     assert lint_rule is not None, "Makefile should expose the aggregate lint target"
     lint_dependencies = set(lint_rule.group(1).split())
-    required_gates = {
-        "lint-python",
-        "dead-code",
-        "duplication",
-        "lint-actions",
-        "check-metadata",
-    }
+    required_gates = {"lint-python", "dead-code", "duplication", "lint-actions"}
     assert required_gates <= lint_dependencies, (
         f"aggregate lint omitted required gates: {required_gates - lint_dependencies}"
     )
@@ -261,6 +255,11 @@ def _assert_metadata_target_contracts(makefile: str) -> None:
         Raised when a target, its recipe, its help text, or its ``.PHONY``
         declaration is missing.
     """
+    lint_rule = re.search(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
+    assert lint_rule is not None, "Makefile should expose the aggregate lint target"
+    assert "check-metadata" in lint_rule.group(1).split(), (
+        "expected lint to run check-metadata so CI validates classifiers"
+    )
     rules = _parse_makefile_rules(makefile)
     # The parser expands Make variables, so match the command's tail.
     script = "run python scripts/check_package_metadata.py"

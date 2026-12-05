@@ -80,18 +80,10 @@ def _check(project: CopierProject, *arguments: str) -> subprocess.CompletedProce
     )
 
 
-@pytest.mark.parametrize(
-    ("target_dir", "package_name", "use_rust"),
-    [
-        ("classifiers-pure", "classifiers_pure", False),
-        ("classifiers-rust", "classifiers_rust", True),
-    ],
-)
+@pytest.mark.parametrize("use_rust", [False, True], ids=["pure", "rust"])
 def test_generated_project_rejects_invalid_classifiers(
     copier: CopierFixture,
     tmp_path: Path,
-    target_dir: str,
-    package_name: str,
     *,
     use_rust: bool,
 ) -> None:
@@ -103,18 +95,15 @@ def test_generated_project_rejects_invalid_classifiers(
         ``pytest-copier`` fixture used to render the template.
     tmp_path
         Temporary directory where the rendered project is created.
-    target_dir
-        Temporary project directory name for the rendered variant.
-    package_name
-        Package name answer passed to Copier.
     use_rust
         Whether the rendered variant includes the optional Rust extension.
     """
+    variant = "rust" if use_rust else "pure"
     project = render_project(
-        tmp_path / target_dir,
+        tmp_path / f"classifiers-{variant}",
         copier,
-        project_name=target_dir,
-        package_name=package_name,
+        project_name=f"classifiers-{variant}",
+        package_name=f"classifiers_{variant}",
         use_rust=use_rust,
     )
 

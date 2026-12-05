@@ -48,8 +48,6 @@ def _assert_pyproject_contracts(
         "ty==0.0.56",
         "pytest-timeout",
         "pytest-xdist",
-        # Vocabulary for the credential-free classifier check; it must stay a
-        # lockfile-managed dev dependency, never a runtime one.
         "trove-classifiers==2026.9.21.13",
     }
     assert set(dev_dependencies) == expected_dev_dependencies, (
@@ -58,10 +56,7 @@ def _assert_pyproject_contracts(
     assert len(dev_dependencies) == len(expected_dev_dependencies), (
         "expected generated dev dependencies to contain no duplicates"
     )
-    assert not any(
-        "trove-classifiers" in dependency
-        for dependency in project.get("dependencies", [])
-    ), "expected the classifier vocabulary to stay out of runtime dependencies"
+    _assert_classifier_vocabulary_is_dev_only(project)
     pytest_options = require_mapping(
         require_mapping(pyproject, "tool", "pyproject.toml"),
         "pytest",
@@ -112,3 +107,16 @@ def _assert_pyproject_contracts(
         assert "maturin" not in pyproject.get("tool", {}), (
             "expected pure-Python variant to omit maturin configuration"
         )
+
+
+def _assert_classifier_vocabulary_is_dev_only(project: dict[str, Any]) -> None:
+    """Assert ``trove-classifiers`` never becomes a runtime dependency.
+
+    The classifier check reads its vocabulary from the lockfile-managed dev
+    group; generated packages must not ship it to their users.
+    """
+    runtime = project.get("dependencies", [])
+    assert isinstance(runtime, list), "expected [project].dependencies to be a list"
+    assert not any("trove-classifiers" in str(item) for item in runtime), (
+        "expected the classifier vocabulary to stay out of runtime dependencies"
+    )
