@@ -74,7 +74,7 @@ WHITAKER ?= $(or $(shell command -v whitaker 2>/dev/null),$(wildcard $(USER_WHIT
 # Shared build caches require sequential gates even when make receives -j.
 .NOTPARALLEL:
 
-all: check-python-sources build check-fmt lint typecheck test
+all: check-python-sources check-metadata build check-fmt lint typecheck test
 	+$(MAKE) spelling
 
 define ensure_uv
@@ -93,7 +93,7 @@ build: .venv ## Build virtual-env and install deps
 
 build-release: ## Build artefacts (sdist & wheel)
 	$(call ensure_uv)
-	$(UV_ENV) $(UV) run python -m build --sdist --wheel
+	$(UV_ENV) $(UV) build --out-dir $(DIST_DIR)
 
 # PyPI validates Trove classifiers only at upload, so check them against the
 # locked `trove-classifiers` vocabulary first. The check needs no credentials
@@ -186,7 +186,7 @@ check-fmt: check-python-sources build $(MDTABLEFIX) ## Verify formatting
 	}
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
-lint: lint-python dead-code duplication lint-actions check-metadata{% if use_rust %} lint-rust{% endif %} ## Run linters
+lint: check-metadata lint-python dead-code duplication lint-actions{% if use_rust %} lint-rust{% endif %} ## Run linters
 
 lint-python: check-python-sources build ## Run Python linters
 	$(RUFF) check $(PYTHON_TARGETS)

@@ -23,7 +23,7 @@ import pytest
 import yaml
 from pytest_copier.plugin import CopierFixture, CopierProject
 
-from tests.helpers.rendering import render_project
+from tests.helpers.rendering import initialize_git_repository, render_project
 
 VALID_CLASSIFIERS = ["Programming Language :: Python :: 3"]
 FALCON = "Framework :: Falcon"
@@ -137,15 +137,35 @@ def test_generated_project_rejects_invalid_classifiers(
     )
 
 
-def test_make_check_metadata_reports_every_problem_before_any_build(
+def _make(project: CopierProject, *targets: str) -> subprocess.CompletedProcess[str]:
+    """Run generated Make targets in the rendered project.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The captured result; the caller asserts on its exit status.
+    """
+    make = shutil.which("make")
+    assert make is not None, "expected make to be available for generated projects"
+    return subprocess.run(
+        [make, *targets],
+        cwd=project.path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+
+
+def test_make_targets_report_every_problem_before_any_build(
     copier: CopierFixture,
     tmp_path: Path,
 ) -> None:
-    """``make check-metadata`` reports all bad classifiers without a build.
+    """``make check-metadata`` and ``make lint`` report every bad classifier.
 
     The pure-Python variant builds with hatchling, which stops at the first
     unknown classifier. The check must therefore run from the dev group alone,
-    and CI must run it before ``make build``, so every problem is reported.
+    and before any build in ``lint`` and in CI, so every problem is reported.
 
     Parameters
     ----------
@@ -162,22 +182,18 @@ def test_make_check_metadata_reports_every_problem_before_any_build(
     )
     bogus = "Bogus :: Not A Classifier"
     _set_classifiers(project, [FALCON, bogus, FALCON])
-    make = shutil.which("make")
-    assert make is not None, "expected make to be available for generated projects"
-    result = subprocess.run(
-        [make, "check-metadata"],
-        cwd=project.path,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    assert result.returncode != 0, "invalid classifiers must fail make check-metadata"
-    for expected in (f"unknown classifier '{FALCON}'", f"unknown classifier '{bogus}'"):
-        assert expected in result.stderr, f"expected {expected!r}: {result.stderr}"
-    assert f"duplicate classifier '{FALCON}'" in result.stderr, (
-        f"expected the duplicate to be reported: {result.stderr}"
-    )
+    # ``lint`` discovers Python sources with Git, as in a real checkout.
+    initialize_git_repository(project)
+    expected = [
+        f"unknown classifier '{FALCON}'",
+        f"unknown classifier '{bogus}'",
+        f"duplicate classifier '{FALCON}'",
+    ]
+    for target in ("check-metadata", "lint"):
+        result = _make(project, target)
+        assert result.returncode != 0, f"invalid classifiers must fail make {target}"
+        missing = [item for item in expected if item not in result.stderr]
+        assert not missing, f"make {target} omitted {missing}: {result.stderr}"
 
     workflow = yaml.safe_load(
         (project.path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -185,4 +201,39 @@ def test_make_check_metadata_reports_every_problem_before_any_build(
     names = [step.get("name") for step in workflow["jobs"]["lint-test"]["steps"]]
     assert names.index("Check package metadata") < names.index("Install code"), (
         "expected CI to check classifiers before the project build"
+    )
+
+
+def test_documented_local_build_check_passes(
+    copier: CopierFixture,
+    tmp_path: Path,
+) -> None:
+    """The documented ``make build-release check-dist-metadata`` sequence works.
+
+    It runs in a freshly rendered project with no preinstalled build frontend,
+    and checks both the sdist and the wheel that the build produces.
+
+    Parameters
+    ----------
+    copier
+        ``pytest-copier`` fixture used to render the template.
+    tmp_path
+        Temporary directory where the rendered project is created.
+    """
+    project = render_project(
+        tmp_path / "classifiers-build",
+        copier,
+        project_name="classifiers-build",
+        package_name="classifiers_build",
+    )
+    _set_classifiers(project, VALID_CLASSIFIERS)
+    result = _make(project, "build-release", "check-dist-metadata")
+    assert result.returncode == 0, f"documented sequence failed: {result.stderr}"
+    dist = project.path / "dist"
+    built = sorted(
+        path.suffix for path in [*dist.glob("*.whl"), *dist.glob("*.tar.gz")]
+    )
+    assert built == [".gz", ".whl"], f"expected one sdist and one wheel in {dist}"
+    assert "Checked classifiers in 2 distribution(s): all valid." in result.stdout, (
+        f"expected both distributions to be checked: {result.stdout}"
     )

@@ -8,8 +8,8 @@ that the project's lockfile pins, so it needs no network access or credentials.
 Run it inside the project's development environment so the locked vocabulary
 is the one in use::
 
-    uv run python scripts/check_package_metadata.py source
-    uv run python scripts/check_package_metadata.py dist dist/
+    uv run --only-group dev python scripts/check_package_metadata.py source
+    uv run --only-group dev python scripts/check_package_metadata.py dist dist/
 
 ``source`` reads ``[project].classifiers`` from ``pyproject.toml``. ``dist``
 reads the classifiers a wheel (``*.dist-info/METADATA``) or a source
@@ -345,7 +345,7 @@ def _fail(problems: cabc.Sequence[str]) -> typ.Never:
 def check_source(pyproject: Path = Path("pyproject.toml")) -> None:
     """Check the classifiers declared in ``pyproject.toml``.
 
-    For example, ``uv run python scripts/check_package_metadata.py source``
+    Run as ``source`` (see the module docstring for the full command), it
     exits non-zero and names each unknown, deprecated, or duplicate classifier.
     Omitted or empty classifiers pass; classifiers listed in
     ``[project].dynamic`` are skipped here and covered by ``dist``.
@@ -374,7 +374,7 @@ def check_source(pyproject: Path = Path("pyproject.toml")) -> None:
 def check_dist(paths: list[Path]) -> None:
     """Check the classifiers shipped in built wheels and source distributions.
 
-    For example, ``uv run python scripts/check_package_metadata.py dist dist/``
+    Run as ``dist dist/`` (see the module docstring for the full command), it
     reads each wheel's ``METADATA`` and each sdist's ``PKG-INFO``, so metadata
     that a build backend filled in dynamically cannot bypass the check.
 

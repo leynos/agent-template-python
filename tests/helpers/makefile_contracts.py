@@ -43,7 +43,9 @@ def assert_common_make_targets(makefile: str) -> None:
     assert re.search(r"^lint-python:[^\n]*\bbuild\b", makefile, re.MULTILINE), (
         "Makefile should expose lint-python with its build prerequisite"
     )
-    assert "lint: lint-python" in makefile, "lint should delegate to lint-python"
+    assert re.search(r"^lint:[^#\n]*\blint-python\b", makefile, re.MULTILINE), (
+        "lint should delegate to lint-python"
+    )
     assert "audit: build" in makefile, "Makefile should expose audit"
     assert "spelling:" in makefile, "Makefile should expose spelling"
     assert "TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3" in makefile, (
@@ -257,7 +259,8 @@ def assert_metadata_target_contracts(makefile: str) -> None:
     ``check-metadata`` validates the source declaration and
     ``check-dist-metadata`` validates built artefacts in an overridable
     ``DIST_DIR``. Both need only ``.venv`` and the dev group, never ``build``,
-    because a build backend may stop at the first bad classifier.
+    because a build backend may stop at the first bad classifier; for the same
+    reason ``lint`` and ``all`` run ``check-metadata`` before anything builds.
 
     Parameters
     ----------
@@ -270,6 +273,13 @@ def assert_metadata_target_contracts(makefile: str) -> None:
         Raised when a target, its recipe, its help text, or its ``.PHONY``
         declaration is missing.
     """
+    for target, before in (("lint", "lint-python"), ("all", "build")):
+        rule = re.search(rf"^{target}:([^#\n]*)", makefile, flags=re.MULTILINE)
+        assert rule is not None, f"Makefile should expose the {target} target"
+        order = rule.group(1).split()
+        assert order.index("check-metadata") < order.index(before), (
+            f"expected {target} to check metadata before {before}"
+        )
     rules = _parse_makefile_rules(makefile)
     # The parser expands Make variables, so match the command's tail.
     script = "run --only-group dev python scripts/check_package_metadata.py"

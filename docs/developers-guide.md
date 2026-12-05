@@ -131,11 +131,13 @@ The generated `lint` aggregate runs these targets:
   PyPI checks classifiers only at upload, so `lint` depends on
   `check-metadata`. Both run `scripts/check_package_metadata.py` through
   `uv run --only-group dev`, so the lockfile-managed dev dependency supplies
-  the vocabulary and the project is never built; generated CI also runs
-  `make check-metadata` before `make build`. Hatchling stops at the first
-  unknown classifier, so a build first would hide the rest. The release
-  workflow runs the `dist` command on the downloaded artefacts before it
-  creates the GitHub release or uploads a wheel.
+  the vocabulary and the project is never built. `lint` and `all` run
+  `check-metadata` before any build-dependent target, and generated CI runs it
+  before `make build`; `build-release` uses `uv build`, so the documented
+  `make build-release check-dist-metadata` needs no separate build frontend.
+  Hatchling stops at the first unknown classifier, so a build first would hide
+  the rest. The release workflow runs the `dist` command on the downloaded
+  artefacts before it creates the GitHub release or uploads a wheel.
   `tests/test_classifier_validation.py` drives the script against a rendered
   project of each variant, and drives `make check-metadata` with several bad
   classifiers; maturin rejects no classifiers, so the built-metadata check is

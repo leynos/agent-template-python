@@ -81,8 +81,8 @@ the command then exits non-zero. Run the script directly through the locked
 environment:
 
 ```sh
-uv run python scripts/check_package_metadata.py source
-uv run python scripts/check_package_metadata.py dist dist/
+uv run --only-group dev python scripts/check_package_metadata.py source
+uv run --only-group dev python scripts/check_package_metadata.py dist dist/
 ```
 
 The build backend is not a substitute: hatchling rejects only the first unknown
