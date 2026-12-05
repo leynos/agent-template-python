@@ -13,6 +13,25 @@ from typing import Any
 
 from tests.helpers.generated_files import require_mapping
 
+# The generated dev group, pinned where the template pins a version.
+# ``trove-classifiers`` supplies the classifier check's locked vocabulary.
+EXPECTED_DEV_DEPENDENCIES = frozenset(
+    {
+        "pytest",
+        "interrogate",
+        "pip-audit",
+        "ruff==0.16.8",
+        "cyclopts==4.25.2",
+        "pyyaml==6.0.3",
+        "types-pyyaml",
+        "pyright",
+        "ty==0.0.56",
+        "pytest-timeout",
+        "pytest-xdist",
+        "trove-classifiers==2026.9.21.13",
+    }
+)
+
 
 def _assert_pyproject_contracts(
     *,
@@ -36,27 +55,14 @@ def _assert_pyproject_contracts(
     assert isinstance(dev_dependencies, list), (
         "expected generated pyproject.toml to include a dev dependency group"
     )
-    expected_dev_dependencies = {
-        "pytest",
-        "interrogate",
-        "pip-audit",
-        "ruff==0.16.8",
-        "cyclopts==4.25.2",
-        "pyyaml==6.0.3",
-        "types-pyyaml",
-        "pyright",
-        "ty==0.0.56",
-        "pytest-timeout",
-        "pytest-xdist",
-        "trove-classifiers==2026.9.21.13",
-    }
+    expected_dev_dependencies = EXPECTED_DEV_DEPENDENCIES
     assert set(dev_dependencies) == expected_dev_dependencies, (
         "expected generated dev dependencies to match the pinned contract"
     )
     assert len(dev_dependencies) == len(expected_dev_dependencies), (
         "expected generated dev dependencies to contain no duplicates"
     )
-    _assert_classifier_vocabulary_is_dev_only(project)
+    assert_classifier_vocabulary_is_dev_only(pyproject)
     pytest_options = require_mapping(
         require_mapping(pyproject, "tool", "pyproject.toml"),
         "pytest",
@@ -109,12 +115,18 @@ def _assert_pyproject_contracts(
         )
 
 
-def _assert_classifier_vocabulary_is_dev_only(project: dict[str, Any]) -> None:
+def assert_classifier_vocabulary_is_dev_only(pyproject: dict[str, Any]) -> None:
     """Assert ``trove-classifiers`` never becomes a runtime dependency.
 
     The classifier check reads its vocabulary from the lockfile-managed dev
     group; generated packages must not ship it to their users.
+
+    Parameters
+    ----------
+    pyproject : dict[str, Any]
+        Parsed generated ``pyproject.toml``.
     """
+    project = require_mapping(pyproject, "project", "pyproject.toml")
     runtime = project.get("dependencies", [])
     assert isinstance(runtime, list), "expected [project].dependencies to be a list"
     assert not any("trove-classifiers" in str(item) for item in runtime), (

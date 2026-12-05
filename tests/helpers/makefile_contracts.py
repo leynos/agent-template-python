@@ -94,14 +94,8 @@ def _assert_makefile_contracts(*, makefile: str, use_rust: bool) -> None:
     """Assert generated Makefile contracts for both template variants."""
     assert_common_make_targets(makefile)
     _assert_python_source_discovery_contract(makefile)
-    lint_rule = re.search(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
-    assert lint_rule is not None, "Makefile should expose the aggregate lint target"
-    lint_dependencies = set(lint_rule.group(1).split())
-    required_gates = {"lint-python", "dead-code", "duplication", "lint-actions"}
-    assert required_gates <= lint_dependencies, (
-        f"aggregate lint omitted required gates: {required_gates - lint_dependencies}"
-    )
-    _assert_metadata_target_contracts(makefile)
+    _assert_aggregate_lint_gates(makefile)
+    assert_metadata_target_contracts(makefile)
     assert "WITH_ACT" not in makefile, (
         "expected generated Makefile to carry no act validation switch"
     )
@@ -170,6 +164,27 @@ def _assert_makefile_contracts(*, makefile: str, use_rust: bool) -> None:
         )
 
 
+def _assert_aggregate_lint_gates(makefile: str) -> None:
+    """Require ``lint`` to aggregate every generated lint gate.
+
+    ``check-metadata`` is among them, so CI's ``make lint`` validates the
+    declared classifiers before any tag.
+    """
+    lint_rule = re.search(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
+    assert lint_rule is not None, "Makefile should expose the aggregate lint target"
+    lint_dependencies = set(lint_rule.group(1).split())
+    required_gates = {
+        "lint-python",
+        "dead-code",
+        "duplication",
+        "lint-actions",
+        "check-metadata",
+    }
+    assert required_gates <= lint_dependencies, (
+        f"aggregate lint omitted required gates: {required_gates - lint_dependencies}"
+    )
+
+
 def _assert_python_source_discovery_contract(makefile: str) -> None:
     """Require Python gates to check Git discovery before build tools.
 
@@ -236,7 +251,7 @@ def _assert_python_source_discovery_contract(makefile: str) -> None:
         )
 
 
-def _assert_metadata_target_contracts(makefile: str) -> None:
+def assert_metadata_target_contracts(makefile: str) -> None:
     """Assert the Trove classifier check targets and their wiring.
 
     ``check-metadata`` validates the source declaration and ``lint`` depends on
@@ -255,11 +270,6 @@ def _assert_metadata_target_contracts(makefile: str) -> None:
         Raised when a target, its recipe, its help text, or its ``.PHONY``
         declaration is missing.
     """
-    lint_rule = re.search(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
-    assert lint_rule is not None, "Makefile should expose the aggregate lint target"
-    assert "check-metadata" in lint_rule.group(1).split(), (
-        "expected lint to run check-metadata so CI validates classifiers"
-    )
     rules = _parse_makefile_rules(makefile)
     # The parser expands Make variables, so match the command's tail.
     script = "run python scripts/check_package_metadata.py"
