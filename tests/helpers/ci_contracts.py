@@ -9,6 +9,7 @@ from here so checkout security behaviour is asserted consistently.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from tests.helpers.generated_files import (
@@ -34,6 +35,21 @@ _GO_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+|[xX])$")
 _GO_COMMAND_RE = re.compile(r"(?<![\w./-])go\s+[A-Za-z][A-Za-z0-9_-]*(?:\s|$)")
 _ACTIONLINT_INSTALL = "go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"
 _GOPATH_BIN_EXPORT = 'echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"'
+#: The install-tool inputs for the pinned, digest-verified cargo-audit.
+CARGO_AUDIT_INPUTS = {"tool": "cargo-audit", "version": "0.22.2"}
+
+#: Shared action and inputs each rendered Rust tool-install step must carry.
+_RUST_TOOL_STEPS = (
+    (
+        "Install Whitaker",
+        "install-whitaker",
+        {
+            "installer-version": "${{ env.WHITAKER_INSTALLER_VERSION }}",
+            "cranelift": True,
+        },
+    ),
+    ("Install cargo-audit", "install-tool", CARGO_AUDIT_INPUTS),
+)
 _RUST_CACHE_DIRECTORIES = (
     "~/.cargo/bin/cargo-nextest",
     "~/.cargo/bin/cargo-audit",
@@ -45,6 +61,39 @@ _WHITAKER_CACHE_DIRECTORIES = (
     "~/.local/bin/whitaker",
     "~/.local/share/whitaker",
 )
+
+
+def assert_shared_action_step(
+    step: dict[str, Any], action: str, inputs: Mapping[str, object]
+) -> None:
+    """Require a step to call a shared-actions action by SHA with given inputs.
+
+    Parameters
+    ----------
+    step : dict[str, Any]
+        The parsed workflow step.
+    action : str
+        The shared-actions action directory name, such as ``install-tool``.
+    inputs : dict[str, object]
+        The ``with`` inputs the step must carry.
+    """
+    pattern = (
+        rf"^leynos/shared-actions/\.github/actions/{re.escape(action)}@[0-9a-f]{{40}}$"
+    )
+    assert re.match(pattern, str(step.get("uses", ""))), (
+        f"expected {step.get('name')!r} to use {action} at a full commit SHA"
+    )
+    assert "run" not in step, (
+        f"expected {step.get('name')!r} to use a shared action, not a shell build"
+    )
+    with_inputs = step.get("with")
+    assert isinstance(with_inputs, dict), (
+        f"expected {step.get('name')!r} to configure {action}"
+    )
+    for key, value in inputs.items():
+        assert with_inputs.get(key) == value, (
+            f"expected {step.get('name')!r} input {key!r} to be {value!r}"
+        )
 
 
 def assert_coverage_publication_contract(workflow_text: str, label: str) -> None:
@@ -554,7 +603,7 @@ def _assert_ci_workflow_contracts(
         assert "leynos/shared-actions/.github/actions/setup-rust" in ci_workflow, (
             "expected Rust variant CI to set up Rust"
         )
-        for step_name in ("Install Whitaker", "Install cargo-audit"):
+        for step_name, action, inputs in _RUST_TOOL_STEPS:
             tool_steps = [
                 step
                 for step in steps
@@ -563,9 +612,7 @@ def _assert_ci_workflow_contracts(
             assert len(tool_steps) == 1, (
                 f"expected Rust variant CI to run the {step_name!r} step once"
             )
-            assert "run" not in tool_steps[0], (
-                f"expected {step_name!r} to use a shared action, not a shell build"
-            )
+            assert_shared_action_step(tool_steps[0], action, inputs)
         assert "cargo-manifest: rust_extension/Cargo.toml" in ci_workflow, (
             "expected Rust variant CI to pass the Rust manifest to coverage"
         )
