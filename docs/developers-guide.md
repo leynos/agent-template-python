@@ -125,10 +125,22 @@ The generated `lint` aggregate runs these targets:
   pinned Nose-based detector against the configured duplication families.
 - `lint-actions` runs yamllint, Actionlint, action-validator, and shellcheck
   against workflows and local actions.
+- `check-metadata` validates `[project].classifiers` against the pinned
+  `trove-classifiers` vocabulary, and `check-dist-metadata` validates the
+  classifiers in built wheels and sdists under `DIST_DIR` (default `dist`).
+  PyPI checks classifiers only at upload, so `lint` depends on
+  `check-metadata`. Both run `scripts/check_package_metadata.py` through
+  `uv run`, so the lockfile-managed dev dependency supplies the vocabulary with
+  no network access. The release workflow runs the `dist` command on the
+  downloaded artefacts before it creates the GitHub release or uploads a wheel.
+  `tests/test_classifier_validation.py` drives the script against a rendered
+  project of each variant; hatchling rejects unknown classifiers at build time
+  but maturin does not, so the built-metadata check is the backstop for the
+  Rust variant.
 - `lint-rust` exists only when `use_rust` is enabled and runs rustdoc, Clippy,
   and Whitaker.
-- `lint` runs the Python, dead-code, duplication, and Actions targets, plus
-  `lint-rust` when `use_rust` is enabled.
+- `lint` runs the Python, dead-code, duplication, Actions, and metadata
+  targets, plus `lint-rust` when `use_rust` is enabled.
 - `audit` exists for both generated variants and runs `pip-audit`; Rust-enabled
   variants delegate to `rust-audit` for `cargo audit`.
 
