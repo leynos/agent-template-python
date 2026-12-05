@@ -97,10 +97,17 @@ def _assert_makefile_contracts(*, makefile: str, use_rust: bool) -> None:
     lint_rule = re.search(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
     assert lint_rule is not None, "Makefile should expose the aggregate lint target"
     lint_dependencies = set(lint_rule.group(1).split())
-    required_gates = {"lint-python", "dead-code", "duplication", "lint-actions"}
+    required_gates = {
+        "lint-python",
+        "dead-code",
+        "duplication",
+        "lint-actions",
+        "check-metadata",
+    }
     assert required_gates <= lint_dependencies, (
         f"aggregate lint omitted required gates: {required_gates - lint_dependencies}"
     )
+    _assert_metadata_target_contracts(makefile)
     assert "WITH_ACT" not in makefile, (
         "expected generated Makefile to carry no act validation switch"
     )
@@ -233,3 +240,51 @@ def _assert_python_source_discovery_contract(makefile: str) -> None:
         assert "check-python-sources" not in prerequisites(target), (
             f"{target} should remain independent of Git source discovery"
         )
+
+
+def _assert_metadata_target_contracts(makefile: str) -> None:
+    """Assert the Trove classifier check targets and their wiring.
+
+    ``check-metadata`` validates the source declaration and ``lint`` depends on
+    it, so the ordinary CI ``make lint`` step runs it before any tag.
+    ``check-dist-metadata`` validates built artefacts in an overridable
+    ``DIST_DIR``.
+
+    Parameters
+    ----------
+    makefile : str
+        UTF-8 text of a generated Makefile.
+
+    Raises
+    ------
+    AssertionError
+        Raised when a target, its recipe, its help text, or its ``.PHONY``
+        declaration is missing.
+    """
+    rules = _parse_makefile_rules(makefile)
+    # The parser expands Make variables, so match the command's tail.
+    script = "run python scripts/check_package_metadata.py"
+    source_commands = rules.get("check-metadata", [])
+    assert len(source_commands) == 1, "expected check-metadata to have one command"
+    assert source_commands[0].endswith(f"{script} source"), (
+        "expected check-metadata to run the script's source command"
+    )
+    dist_commands = rules.get("check-dist-metadata", [])
+    assert len(dist_commands) == 1, "expected check-dist-metadata to have one command"
+    assert dist_commands[0].endswith(f"{script} dist dist"), (
+        "expected check-dist-metadata to check the default dist directory"
+    )
+    assert f"{script} dist $(DIST_DIR)" in makefile, (
+        "expected check-dist-metadata to read the overridable DIST_DIR"
+    )
+    assert re.search(r"^DIST_DIR \?= dist$", makefile, re.MULTILINE), (
+        "expected DIST_DIR to default to dist and stay overridable"
+    )
+    for target in ("check-metadata", "check-dist-metadata"):
+        assert re.search(
+            rf"^{target}:[^\n]*\bbuild\b[^\n]*##", makefile, re.MULTILINE
+        ), f"expected {target} to depend on build and carry help text"
+    phony = " ".join(re.findall(r"(?m)^\.PHONY:[^\n]*", makefile.replace("\\\n", " ")))
+    assert {"check-metadata", "check-dist-metadata"} <= set(phony.split()), (
+        "expected both metadata targets to be declared phony"
+    )

@@ -48,6 +48,9 @@ def _assert_pyproject_contracts(
         "ty==0.0.56",
         "pytest-timeout",
         "pytest-xdist",
+        # Vocabulary for the credential-free classifier check; it must stay a
+        # lockfile-managed dev dependency, never a runtime one.
+        "trove-classifiers==2026.9.21.13",
     }
     assert set(dev_dependencies) == expected_dev_dependencies, (
         "expected generated dev dependencies to match the pinned contract"
@@ -55,6 +58,10 @@ def _assert_pyproject_contracts(
     assert len(dev_dependencies) == len(expected_dev_dependencies), (
         "expected generated dev dependencies to contain no duplicates"
     )
+    assert not any(
+        "trove-classifiers" in dependency
+        for dependency in project.get("dependencies", [])
+    ), "expected the classifier vocabulary to stay out of runtime dependencies"
     pytest_options = require_mapping(
         require_mapping(pyproject, "tool", "pyproject.toml"),
         "pytest",
