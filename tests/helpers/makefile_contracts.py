@@ -254,10 +254,10 @@ def _assert_python_source_discovery_contract(makefile: str) -> None:
 def assert_metadata_target_contracts(makefile: str) -> None:
     """Assert the Trove classifier check targets and their wiring.
 
-    ``check-metadata`` validates the source declaration and ``lint`` depends on
-    it, so the ordinary CI ``make lint`` step runs it before any tag.
+    ``check-metadata`` validates the source declaration and
     ``check-dist-metadata`` validates built artefacts in an overridable
-    ``DIST_DIR``.
+    ``DIST_DIR``. Both need only ``.venv`` and the dev group, never ``build``,
+    because a build backend may stop at the first bad classifier.
 
     Parameters
     ----------
@@ -272,7 +272,7 @@ def assert_metadata_target_contracts(makefile: str) -> None:
     """
     rules = _parse_makefile_rules(makefile)
     # The parser expands Make variables, so match the command's tail.
-    script = "run python scripts/check_package_metadata.py"
+    script = "run --only-group dev python scripts/check_package_metadata.py"
     source_commands = rules.get("check-metadata", [])
     assert len(source_commands) == 1, "expected check-metadata to have one command"
     assert source_commands[0].endswith(f"{script} source"), (
@@ -290,9 +290,9 @@ def assert_metadata_target_contracts(makefile: str) -> None:
         "expected DIST_DIR to default to dist and stay overridable"
     )
     for target in ("check-metadata", "check-dist-metadata"):
-        assert re.search(
-            rf"^{target}:[^\n]*\bbuild\b[^\n]*##", makefile, re.MULTILINE
-        ), f"expected {target} to depend on build and carry help text"
+        assert re.search(rf"^{target}: \.venv ##", makefile, re.MULTILINE), (
+            f"expected {target} to need only .venv, never build, and carry help"
+        )
     phony = " ".join(re.findall(r"(?m)^\.PHONY:[^\n]*", makefile.replace("\\\n", " ")))
     assert {"check-metadata", "check-dist-metadata"} <= set(phony.split()), (
         "expected both metadata targets to be declared phony"

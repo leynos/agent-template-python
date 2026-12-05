@@ -6,7 +6,9 @@ PyPI validates classifiers only at upload, so these tests drive the generated
 against the source declaration and against a synthetic wheel, because a build
 backend cannot be relied on to catch a bad classifier: hatchling rejects
 unknown classifiers at build time, but maturin does not, so the built-metadata
-check is the backstop for the Rust variant.
+check is the backstop for the Rust variant. Because hatchling stops at the
+first unknown classifier, ``make check-metadata`` and its CI step must also run
+before any project build, which the last test proves.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 from pytest_copier.plugin import CopierFixture, CopierProject
 
 from tests.helpers.rendering import render_project
@@ -131,4 +134,55 @@ def test_generated_project_rejects_invalid_classifiers(
     assert built_invalid.returncode == 1, "invalid built metadata must be rejected"
     assert FALCON in built_invalid.stderr, (
         f"expected the built-metadata diagnostic to name it: {built_invalid.stderr}"
+    )
+
+
+def test_make_check_metadata_reports_every_problem_before_any_build(
+    copier: CopierFixture,
+    tmp_path: Path,
+) -> None:
+    """``make check-metadata`` reports all bad classifiers without a build.
+
+    The pure-Python variant builds with hatchling, which stops at the first
+    unknown classifier. The check must therefore run from the dev group alone,
+    and CI must run it before ``make build``, so every problem is reported.
+
+    Parameters
+    ----------
+    copier
+        ``pytest-copier`` fixture used to render the template.
+    tmp_path
+        Temporary directory where the rendered project is created.
+    """
+    project = render_project(
+        tmp_path / "classifiers-make",
+        copier,
+        project_name="classifiers-make",
+        package_name="classifiers_make",
+    )
+    bogus = "Bogus :: Not A Classifier"
+    _set_classifiers(project, [FALCON, bogus, FALCON])
+    make = shutil.which("make")
+    assert make is not None, "expected make to be available for generated projects"
+    result = subprocess.run(
+        [make, "check-metadata"],
+        cwd=project.path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert result.returncode != 0, "invalid classifiers must fail make check-metadata"
+    for expected in (f"unknown classifier '{FALCON}'", f"unknown classifier '{bogus}'"):
+        assert expected in result.stderr, f"expected {expected!r}: {result.stderr}"
+    assert f"duplicate classifier '{FALCON}'" in result.stderr, (
+        f"expected the duplicate to be reported: {result.stderr}"
+    )
+
+    workflow = yaml.safe_load(
+        (project.path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    )
+    names = [step.get("name") for step in workflow["jobs"]["lint-test"]["steps"]]
+    assert names.index("Check package metadata") < names.index("Install code"), (
+        "expected CI to check classifiers before the project build"
     )

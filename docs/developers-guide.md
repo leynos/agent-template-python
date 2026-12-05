@@ -130,13 +130,16 @@ The generated `lint` aggregate runs these targets:
   classifiers in built wheels and sdists under `DIST_DIR` (default `dist`).
   PyPI checks classifiers only at upload, so `lint` depends on
   `check-metadata`. Both run `scripts/check_package_metadata.py` through
-  `uv run`, so the lockfile-managed dev dependency supplies the vocabulary with
-  no network access. The release workflow runs the `dist` command on the
-  downloaded artefacts before it creates the GitHub release or uploads a wheel.
+  `uv run --only-group dev`, so the lockfile-managed dev dependency supplies
+  the vocabulary and the project is never built; generated CI also runs
+  `make check-metadata` before `make build`. Hatchling stops at the first
+  unknown classifier, so a build first would hide the rest. The release
+  workflow runs the `dist` command on the downloaded artefacts before it
+  creates the GitHub release or uploads a wheel.
   `tests/test_classifier_validation.py` drives the script against a rendered
-  project of each variant; hatchling rejects unknown classifiers at build time
-  but maturin does not, so the built-metadata check is the backstop for the
-  Rust variant.
+  project of each variant, and drives `make check-metadata` with several bad
+  classifiers; maturin rejects no classifiers, so the built-metadata check is
+  the backstop for the Rust variant.
 - `lint-rust` exists only when `use_rust` is enabled and runs rustdoc, Clippy,
   and Whitaker.
 - `lint` runs the Python, dead-code, duplication, Actions, and metadata

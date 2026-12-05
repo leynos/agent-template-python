@@ -96,13 +96,15 @@ build-release: ## Build artefacts (sdist & wheel)
 	$(UV_ENV) $(UV) run python -m build --sdist --wheel
 
 # PyPI validates Trove classifiers only at upload, so check them against the
-# locked `trove-classifiers` vocabulary first. Neither target needs network
-# access or credentials.
-check-metadata: build ## Validate declared PyPI classifiers in pyproject.toml
-	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py source
+# locked `trove-classifiers` vocabulary first. The check needs no credentials
+# and is offline once the dev group is installed. Both targets use only the dev
+# group and never build the project: a backend such as hatchling stops at the
+# first unknown classifier, before this check could report every problem.
+check-metadata: .venv ## Validate declared PyPI classifiers in pyproject.toml
+	$(UV_ENV) $(UV) run --only-group dev python scripts/check_package_metadata.py source
 
-check-dist-metadata: build ## Validate classifiers in built wheels and sdists (DIST_DIR)
-	$(UV_ENV) $(UV) run python scripts/check_package_metadata.py dist $(DIST_DIR)
+check-dist-metadata: .venv ## Validate classifiers in built wheels and sdists (DIST_DIR)
+	$(UV_ENV) $(UV) run --only-group dev python scripts/check_package_metadata.py dist $(DIST_DIR)
 
 clean: ## Remove build artefacts
 	rm -rf build dist *.egg-info \

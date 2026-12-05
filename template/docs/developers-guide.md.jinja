@@ -59,10 +59,12 @@ pinned in the `dev` dependency group. It is a development dependency only; it
 is never a runtime dependency of the generated package.
 
 - `make check-metadata` validates `[project].classifiers` in `pyproject.toml`.
-  `make lint` depends on it, so the CI `make lint` step runs it before any tag.
-  Omitted or empty classifiers pass. If `classifiers` is listed in
-  `[project].dynamic`, the source check reports that it cannot inspect the
-  value and leaves the check to the artefacts.
+  It installs only the `dev` group and never builds the project, so a build
+  backend cannot stop it at the first bad classifier. CI runs it as its own
+  step before `make build`, and `make lint` depends on it. Omitted or empty
+  classifiers pass. If `classifiers` is listed in `[project].dynamic`, the
+  source check reports that it cannot inspect the value and leaves the check to
+  the artefacts.
 - `make check-dist-metadata` validates the classifiers that built
   distributions actually ship: the `*.dist-info/METADATA` of each wheel and the
   top-level `PKG-INFO` of each source distribution. It searches `DIST_DIR`
@@ -83,8 +85,8 @@ uv run python scripts/check_package_metadata.py source
 uv run python scripts/check_package_metadata.py dist dist/
 ```
 
-The build backend is not a substitute: hatchling rejects unknown classifiers at
-build time, but maturin does not.
+The build backend is not a substitute: hatchling rejects only the first unknown
+classifier at build time, and maturin rejects none.
 
 The vocabulary changes as PyPI adds and deprecates classifiers. Dependabot
 raises pull requests for the `trove-classifiers` pin in `pyproject.toml`; merge
