@@ -271,6 +271,26 @@ def test_dist_command_fails_when_nothing_is_found(
     _dist_failure(capsys, tmp_path, "no wheels or source distributions")
 
 
+# Ways to damage an sdist's bytes: cut it short, or zero its compressed data.
+DAMAGE = {
+    "truncated": lambda data: data[: len(data) // 2],
+    "corrupt": lambda data: data[:10] + bytes(len(data) - 10),
+}
+
+
+@pytest.mark.parametrize("damage", sorted(DAMAGE))
+def test_dist_command_reports_damaged_sdists(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: str,
+) -> None:
+    """A damaged sdist yields a diagnostic naming it, not a traceback."""
+    path = _sdist(tmp_path, VALID)
+    path.write_bytes(DAMAGE[damage](path.read_bytes()))
+    err = _dist_failure(capsys, path, "cannot read distribution metadata")
+    assert path.name in err, f"the diagnostic must name {path.name}: {err}"
+
+
 def test_dist_command_fails_when_path_is_absent(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

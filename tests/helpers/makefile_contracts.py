@@ -290,11 +290,11 @@ def assert_metadata_target_contracts(makefile: str) -> None:
     )
     dist_commands = rules.get("check-dist-metadata", [])
     assert len(dist_commands) == 1, "expected check-dist-metadata to have one command"
-    assert dist_commands[0].endswith(f"{script} dist dist"), (
+    assert dist_commands[0].endswith(f'{script} dist "dist"'), (
         "expected check-dist-metadata to check the default dist directory"
     )
-    assert f"{script} dist $(DIST_DIR)" in makefile, (
-        "expected check-dist-metadata to read the overridable DIST_DIR"
+    assert f'{script} dist "$(DIST_DIR)"' in makefile, (
+        "expected check-dist-metadata to pass DIST_DIR as one argument"
     )
     assert re.search(r"^DIST_DIR \?= dist$", makefile, re.MULTILINE), (
         "expected DIST_DIR to default to dist and stay overridable"

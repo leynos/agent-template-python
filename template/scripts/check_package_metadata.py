@@ -27,6 +27,7 @@ import tarfile
 import tomllib
 import typing as typ
 import zipfile
+import zlib
 from pathlib import Path
 
 import cyclopts
@@ -38,7 +39,9 @@ WHEEL_METADATA_PATTERN = re.compile(r"[^/]+\.dist-info/METADATA")
 SDIST_METADATA_PATTERN = re.compile(r"[^/]+/PKG-INFO")
 DISTRIBUTION_SUFFIXES = (".whl", ".tar.gz")
 HEADER_FOLD = re.compile(r"\r?\n(?=[ \t])")
-METADATA_ERRORS = (OSError, ValueError, KeyError, zipfile.BadZipFile, tarfile.TarError)
+# A damaged archive raises EOFError (truncated) or zlib.error (corrupt data).
+ARCHIVE_ERRORS = (zipfile.BadZipFile, tarfile.TarError, EOFError, zlib.error)
+METADATA_ERRORS = (OSError, ValueError, KeyError, *ARCHIVE_ERRORS)
 
 
 def _vocabulary_problem(name: str) -> str | None:
@@ -103,8 +106,7 @@ def metadata_classifiers(metadata_text: str) -> list[str]:
     Returns
     -------
     list[str]
-        Every ``Classifier`` value, in file order. The default parser keeps the
-        line breaks of folded headers, so they are removed here.
+        Every ``Classifier`` value in file order, with folded lines rejoined.
     """
     message = email.parser.HeaderParser().parsestr(metadata_text)
     values = message.get_all("Classifier", [])
@@ -335,10 +337,8 @@ def _fail(problems: cabc.Sequence[str]) -> typ.Never:
     """
     for problem in problems:
         print(problem, file=sys.stderr)
-    print(
-        f"{len(problems)} problem(s) found; PyPI would reject this metadata.",
-        file=sys.stderr,
-    )
+    summary = f"{len(problems)} problem(s) found; PyPI would reject this metadata."
+    print(summary, file=sys.stderr)
     raise SystemExit(1)
 
 

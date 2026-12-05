@@ -93,7 +93,7 @@ build: .venv ## Build virtual-env and install deps
 
 build-release: ## Build artefacts (sdist & wheel)
 	$(call ensure_uv)
-	$(UV_ENV) $(UV) build --out-dir $(DIST_DIR)
+	$(UV_ENV) $(UV) build --out-dir "$(DIST_DIR)"
 
 # PyPI validates Trove classifiers only at upload, so check them against the
 # locked `trove-classifiers` vocabulary first. The check needs no credentials
@@ -104,7 +104,7 @@ check-metadata: .venv ## Validate declared PyPI classifiers in pyproject.toml
 	$(UV_ENV) $(UV) run --only-group dev python scripts/check_package_metadata.py source
 
 check-dist-metadata: .venv ## Validate classifiers in built wheels and sdists (DIST_DIR)
-	$(UV_ENV) $(UV) run --only-group dev python scripts/check_package_metadata.py dist $(DIST_DIR)
+	$(UV_ENV) $(UV) run --only-group dev python scripts/check_package_metadata.py dist "$(DIST_DIR)"
 
 clean: ## Remove build artefacts
 	rm -rf build dist *.egg-info \
