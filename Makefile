@@ -40,12 +40,12 @@ fmt: ## Format parent tests and Markdown sources
 	$(MDLINT) --fix "**/*.md"
 
 # Interrogate measures docstring presence over the Python files it scans under
-# INTERROGATE_TARGETS: the parent tests and the tests the template ships (the
-# `.jinja` sources are not Python files, so they are not scanned). Interrogate
+# INTERROGATE_TARGETS: the parent tests, and the tests and scripts the template
+# ships (the `.jinja` sources are not Python files, so they are not scanned). Interrogate
 # skips some path prefixes by default, so check a new file against the verbose
 # report, and add a new Python directory to the targets.
 INTERROGATE_VERSION ?= 1.7.0
-INTERROGATE_TARGETS ?= tests template/tests
+INTERROGATE_TARGETS ?= tests template/tests template/scripts
 # Level 2 prints a MISSED row per undocumented definition, which the
 # `interrogate` target fails on: the rounded percentage alone can pass a lone gap.
 INTERROGATE_FLAGS ?= -vv --fail-under 100
