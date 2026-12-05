@@ -42,9 +42,10 @@ jobs:
           toolchain: stable
 
       - name: Install cargo-audit
-        env:
-          RUSTFLAGS: ""
-        run: cargo install --locked cargo-audit
+        uses: leynos/shared-actions/.github/actions/install-tool@1123a35f1cc7810f65bfffa5ea4c8b981d6c0090
+        with:
+          tool: cargo-audit
+          version: 0.22.2
 
 {% endif %}
       - name: Audit dependencies
