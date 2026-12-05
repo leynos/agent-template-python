@@ -37,6 +37,10 @@ _GOPATH_BIN_EXPORT = 'echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"'
 _RUST_CACHE_DIRECTORIES = (
     "~/.cargo/bin/cargo-nextest",
     "~/.cargo/bin/cargo-audit",
+)
+#: install-whitaker owns its installer, wrapper and suite checkout. Caching them
+#: here would restore a stale suite checkout that aborts the installer's pull.
+_WHITAKER_CACHE_DIRECTORIES = (
     "~/.cargo/bin/whitaker-installer",
     "~/.local/bin/whitaker",
     "~/.local/share/whitaker",
@@ -243,6 +247,9 @@ def assert_rust_cache_workspace_contract(
         assert all(
             directory in cache_directories for directory in _RUST_CACHE_DIRECTORIES
         ), f"expected {label} to preserve all Rust tool cache directories"
+        assert not any(
+            directory in cache_directories for directory in _WHITAKER_CACHE_DIRECTORIES
+        ), f"expected {label} to leave Whitaker's own paths out of the cache"
     else:
         assert not cache_steps, (
             f"expected pure-Python {label} to omit the native Rust cache step"
@@ -547,28 +554,23 @@ def _assert_ci_workflow_contracts(
         assert "leynos/shared-actions/.github/actions/setup-rust" in ci_workflow, (
             "expected Rust variant CI to set up Rust"
         )
-        rust_tool_steps = [
-            step
-            for step in steps
-            if isinstance(step, dict)
-            and step.get("name") == "Install Rust lint and test tools"
-        ]
-        assert len(rust_tool_steps) == 1, (
-            "expected Rust variant CI to install Rust lint and test tools once"
-        )
-        rust_tool_env = require_mapping(
-            rust_tool_steps[0],
-            "env",
-            "Install Rust lint and test tools step",
-        )
-        assert rust_tool_env.get("RUSTFLAGS") == "", (
-            "expected Rust tool installation step to clear inherited RUSTFLAGS"
-        )
+        for step_name in ("Install Whitaker", "Install cargo-audit"):
+            tool_steps = [
+                step
+                for step in steps
+                if isinstance(step, dict) and step.get("name") == step_name
+            ]
+            assert len(tool_steps) == 1, (
+                f"expected Rust variant CI to run the {step_name!r} step once"
+            )
+            assert "run" not in tool_steps[0], (
+                f"expected {step_name!r} to use a shared action, not a shell build"
+            )
         assert "cargo-manifest: rust_extension/Cargo.toml" in ci_workflow, (
             "expected Rust variant CI to pass the Rust manifest to coverage"
         )
-        assert "cargo install --locked cargo-audit" in ci_workflow, (
-            "expected Rust variant CI to install cargo-audit"
+        assert "cargo install" not in ci_workflow, (
+            "expected Rust variant CI to compile no tool with cargo install"
         )
     else:
         assert "leynos/shared-actions/.github/actions/setup-rust" in ci_workflow, (
@@ -576,7 +578,7 @@ def _assert_ci_workflow_contracts(
         )
         assert not any(
             isinstance(step, dict)
-            and step.get("name") == "Install Rust lint and test tools"
+            and step.get("name") in {"Install Whitaker", "Install cargo-audit"}
             for step in steps
         ), "expected pure-Python CI to omit Rust lint and test tool installation"
         assert "cargo-manifest" not in ci_workflow, (

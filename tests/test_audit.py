@@ -172,8 +172,15 @@ def test_generated_audit_workflow_has_expected_contract(
         assert len(install_steps) == 1, (
             "expected Rust audit workflow to include one cargo-audit install step"
         )
-        assert install_steps[0].get("run") == "cargo install --locked cargo-audit", (
-            "expected Rust audit workflow to install cargo-audit with a locked build"
+        assert "run" not in install_steps[0], (
+            "expected Rust audit workflow to install cargo-audit without a shell build"
+        )
+        install_inputs = install_steps[0].get("with")
+        assert isinstance(install_inputs, dict), (
+            "expected Rust audit workflow to configure the install-tool action"
+        )
+        assert install_inputs.get("tool") == "cargo-audit", (
+            "expected Rust audit workflow to install cargo-audit"
         )
     else:
         assert rust_step_names.isdisjoint(step_names), (
