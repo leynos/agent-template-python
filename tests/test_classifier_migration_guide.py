@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "migrating-to-classifier-validation.md"
 SCRIPT = ROOT / "template" / "scripts" / "check_package_metadata.py"
 EXAMPLES = load_examples(GUIDE)
+# The template's release recipe before ``uv build``: both artefacts, built by a
+# frontend that the generated dev group never declared.
+PREVIOUS_BUILD_RELEASE = "\t$(UV_ENV) $(UV) run python -m build --sdist --wheel"
 
 
 def _pin(package: str) -> str:
@@ -174,7 +177,7 @@ def test_makefile_before_example_differs_only_as_documented() -> None:
             f"{target} must differ only by check-metadata"
         )
     recipe = before["build-release recipe"]
-    assert "python -m build" in recipe, f"unexpected Before recipe {recipe!r}"
+    assert recipe == PREVIOUS_BUILD_RELEASE, f"unexpected Before recipe {recipe!r}"
     pyproject = (ROOT / "template" / "pyproject.toml.jinja").read_text(encoding="utf-8")
     message = "the dev group must not declare the build frontend"
     assert '"build"' not in pyproject, message
