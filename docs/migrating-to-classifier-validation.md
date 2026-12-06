@@ -13,13 +13,13 @@ changes. The rationale is recorded in the
 
 ## Impact at a glance
 
-| Priority             | Area             | What to do                                                                               |
-| -------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| Required             | Classifiers      | Fix every classifier that `make check-metadata` reports.                                 |
-| Required             | Lockfile         | Lock and commit the new `trove-classifiers` dev dependency.                              |
-| Review if customized | Makefile         | Keep `check-metadata` first in `lint` and `all`, and keep `build-release` on `uv build`. |
-| Review if customized | GitHub workflows | Keep the CI step before `make build` and the release check before publishing.            |
-| Recommended          | Vocabulary pin   | Merge Dependabot updates to the `trove-classifiers` pin as PyPI changes its vocabulary.  |
+| Priority    | Area                 | What to do                                                                                              |
+| ----------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
+| Required    | Classifiers          | Fix every classifier that `make check-metadata` reports.                                                |
+| Required    | Lockfile             | Lock and commit the new `trove-classifiers` dev dependency.                                             |
+| Recommended | Customized Makefile  | If customized, keep `check-metadata` first in `lint` and `all`, and keep `build-release` on `uv build`. |
+| Recommended | Customized workflows | If customized, keep the CI step before `make build` and the release check before publishing.            |
+| Recommended | Vocabulary pin       | Merge Dependabot updates to the `trove-classifiers` pin as PyPI changes its vocabulary.                 |
 
 _Table 1: Obligations when updating to the classifier-validation template._
 
@@ -37,6 +37,7 @@ never a runtime dependency of the package.
 
 ### Before: dev group
 
+<!-- tested-example: dev-group-before -->
 ```toml
 [dependency-groups]
 dev = [
@@ -47,6 +48,7 @@ dev = [
 
 ### After: dev group
 
+<!-- tested-example: dev-group-after -->
 ```toml
 [dependency-groups]
 dev = [
@@ -68,6 +70,7 @@ use the replacement named for each deprecated classifier, and remove duplicates.
 
 ### Before: classifiers
 
+<!-- tested-example: classifiers-before -->
 ```toml
 classifiers = [
     "Framework :: Falcon",
@@ -78,6 +81,7 @@ classifiers = [
 
 ### After: classifiers
 
+<!-- tested-example: classifiers-after -->
 ```toml
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -92,6 +96,7 @@ classifier, so a build that runs first hides the remaining problems.
 
 ### Before: Makefile
 
+<!-- tested-example: makefile-before -->
 ```make
 all: check-python-sources build check-fmt lint typecheck test
 lint: lint-python dead-code duplication lint-actions
@@ -101,6 +106,7 @@ build-release:
 
 ### After: Makefile
 
+<!-- tested-example: makefile-after -->
 ```make
 all: check-python-sources check-metadata build check-fmt lint typecheck test
 lint: check-metadata lint-python dead-code duplication lint-actions
@@ -135,6 +141,7 @@ package code, and tests outside the new script are not affected.
 
 ## Common errors and fixes
 
+<!-- tested-example: diagnostic-unknown -->
 ```text
 pyproject.toml: unknown classifier 'Framework :: Falcon' (not in trove-classifiers 2026.9.21.13)
 ```
@@ -142,18 +149,21 @@ pyproject.toml: unknown classifier 'Framework :: Falcon' (not in trove-classifie
 The classifier is not on PyPI's list, and PyPI would reject the upload with
 `400 Bad Request`. Choose a listed classifier or remove it.
 
+<!-- tested-example: diagnostic-deprecated -->
 ```text
 pyproject.toml: deprecated classifier 'Framework :: Django CMS :: 4.2'; use 'Framework :: Django CMS :: 5.0' instead
 ```
 
 PyPI has retired the classifier. Use the named replacement.
 
+<!-- tested-example: diagnostic-duplicate -->
 ```text
 pyproject.toml: duplicate classifier 'Programming Language :: Python :: 3' (declared 2 times)
 ```
 
 Remove the repeated entry.
 
+<!-- tested-example: diagnostic-no-distributions -->
 ```text
 no wheels or source distributions found to check
 ```
