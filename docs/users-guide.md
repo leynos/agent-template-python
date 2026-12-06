@@ -22,8 +22,9 @@ shipped in built wheels and sdists. The release workflow runs the same check
 before it publishes anything.
 
 For existing generated projects, see the
-[Python 3.12 migration guide](migrating-to-python-3.12.md) before updating the
-template.
+[Python 3.12 migration guide](migrating-to-python-3.12.md) and the
+[classifier validation migration guide](migrating-to-classifier-validation.md)
+before updating the template.
 
 Figure 1: Generated project quality-gate flow, read from left to right.
 `make all` runs build, formatting, lint, type, test, and spelling gates.
