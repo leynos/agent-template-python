@@ -135,6 +135,19 @@ def test_no_distributions_diagnostic_is_what_the_checker_prints(
     assert expected in result.stderr.splitlines(), f"got {result.stderr}"
 
 
+def _make_lines(identifier: str) -> dict[str, str]:
+    """Return a published Makefile example's lines, keyed by target or recipe."""
+    lines: dict[str, str] = {}
+    target = ""
+    for line in _example(identifier).body.splitlines():
+        if line.startswith("\t"):
+            lines[f"{target} recipe"] = line
+        else:
+            target = line.split(":", 1)[0]
+            lines[target] = line
+    return lines
+
+
 def test_makefile_after_example_matches_the_template() -> None:
     """Each After Makefile line appears in the template's generated Makefile."""
     template = (ROOT / "template" / "Makefile.jinja").read_text(encoding="utf-8")
@@ -143,15 +156,58 @@ def test_makefile_after_example_matches_the_template() -> None:
     lines = {line.split(" ##")[0].rstrip() for line in rendered.splitlines()}
     for line in _example("makefile-after").body.splitlines():
         assert line in lines, f"{line!r} is not in the template Makefile"
-    before = _example("makefile-before").body
-    message = "the Before Makefile must predate check-metadata"
-    assert "check-metadata" not in before, message
+
+
+def test_makefile_before_example_differs_only_as_documented() -> None:
+    """Before lacks only ``check-metadata`` and uses the undeclared frontend.
+
+    Removing ``check-metadata`` from the After targets must give the Before
+    targets exactly, and the Before release recipe must call
+    ``python -m build``, which the generated dev group does not declare; that
+    is why the template moved to ``uv build``.
+    """
+    before, after = _make_lines("makefile-before"), _make_lines("makefile-after")
+    assert before.keys() == after.keys(), "Before and After must show the same lines"
+    for target in ("all", "lint"):
+        expected = after[target].replace(" check-metadata", "")
+        assert before[target] == expected, (
+            f"{target} must differ only by check-metadata"
+        )
+    recipe = before["build-release recipe"]
+    assert "python -m build" in recipe, f"unexpected Before recipe {recipe!r}"
+    pyproject = (ROOT / "template" / "pyproject.toml.jinja").read_text(encoding="utf-8")
+    message = "the dev group must not declare the build frontend"
+    assert '"build"' not in pyproject, message
+    assert " build --out-dir" in after["build-release recipe"], "After uses uv build"
+
+
+def test_every_published_example_is_tested() -> None:
+    """The guide publishes exactly the examples these tests exercise."""
+    tested = {
+        "dev-group-before",
+        "dev-group-after",
+        "classifiers-before",
+        "classifiers-after",
+        "makefile-before",
+        "makefile-after",
+        "diagnostic-unknown",
+        "diagnostic-deprecated",
+        "diagnostic-duplicate",
+        "diagnostic-no-distributions",
+    }
+    message = "every marked example needs a test, and every test an example"
+    assert set(EXAMPLES) == tested, message
 
 
 @pytest.mark.parametrize(
     ("text", "diagnostic"),
     [
         pytest.param("```text\nx\n```\n", "doc.md:1: fence is missing", id="unmarked"),
+        pytest.param(
+            "   ```text\nx\n   ```\n",
+            "doc.md:1: fence is missing",
+            id="unmarked-indented",
+        ),
         pytest.param(
             "<!-- tested-example: a -->\n```text\nx\n",
             "doc.md:2: fence is not terminated",

@@ -20,7 +20,8 @@ if typ.TYPE_CHECKING:
 
 MARKER = re.compile(r"^<!-- tested-example: (?P<identifier>[^ ]*) -->$")
 IDENTIFIER = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-FENCE = re.compile(r"^(?P<fence>`{3,}|~{3,})(?P<language>[^`\s]*)\s*$")
+# CommonMark allows up to three spaces of indentation before a fence.
+FENCE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<language>[^`\s]*)\s*$")
 
 
 class DocumentedExampleError(ValueError):

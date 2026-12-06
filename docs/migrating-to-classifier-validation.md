@@ -13,13 +13,13 @@ changes. The rationale is recorded in the
 
 ## Impact at a glance
 
-| Priority    | Area                 | What to do                                                                                              |
-| ----------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| Required    | Classifiers          | Fix every classifier that `make check-metadata` reports.                                                |
-| Required    | Lockfile             | Lock and commit the new `trove-classifiers` dev dependency.                                             |
-| Recommended | Customized Makefile  | If customized, keep `check-metadata` first in `lint` and `all`, and keep `build-release` on `uv build`. |
-| Recommended | Customized workflows | If customized, keep the CI step before `make build` and the release check before publishing.            |
-| Recommended | Vocabulary pin       | Merge Dependabot updates to the `trove-classifiers` pin as PyPI changes its vocabulary.                 |
+| Priority    | Area                 | What to do                                                                                                                |
+| ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Required    | Classifiers          | Fix every classifier that `make check-metadata` reports.                                                                  |
+| Required    | Lockfile             | Lock and commit the new `trove-classifiers` dev dependency.                                                               |
+| Recommended | Customized Makefile  | If customized, keep `check-metadata` first in `lint` and before `build` in `all`, and keep `build-release` on `uv build`. |
+| Recommended | Customized workflows | If customized, keep the CI step before `make build` and the release check before publishing.                              |
+| Recommended | Vocabulary pin       | Merge Dependabot updates to the `trove-classifiers` pin as PyPI changes its vocabulary.                                   |
 
 _Table 1: Obligations when updating to the classifier-validation template._
 
