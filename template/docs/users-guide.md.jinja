@@ -9,11 +9,14 @@ repository metadata.
 Generated projects use `make all` as the standard local quality gate. It runs
 these targets in order:
 
+- `check-metadata`: check the PyPI classifiers in `pyproject.toml` using only
+  the development dependencies, before anything builds the project.
 - `build`: create the local virtual environment and install development
   dependencies with `uv sync --group dev`.
 - `check-fmt`: check Ruff formatting for Python sources and, when Rust is
   enabled, `cargo fmt` for the Rust extension.
-- `lint`: run `lint-python` and, when Rust is enabled, `lint-rust`.
+- `lint`: run `check-metadata`, `lint-python` and, when Rust is enabled,
+  `lint-rust`.
 - `typecheck`: run `ty check`.
 - `test`: run pytest and, when Rust is enabled, Rust tests.
 - `spelling`: regenerate `typos.toml` and check repository-wide spelling.
