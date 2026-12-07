@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from pytest_copier.plugin import CopierFixture
 
+from tests.helpers.ci_contracts import CARGO_AUDIT_INPUTS, assert_shared_action_step
 from tests.helpers.generated_files import (
     parse_yaml_mapping,
     require_mapping,
@@ -172,9 +173,7 @@ def test_generated_audit_workflow_has_expected_contract(
         assert len(install_steps) == 1, (
             "expected Rust audit workflow to include one cargo-audit install step"
         )
-        assert install_steps[0].get("run") == "cargo install --locked cargo-audit", (
-            "expected Rust audit workflow to install cargo-audit with a locked build"
-        )
+        assert_shared_action_step(install_steps[0], "install-tool", CARGO_AUDIT_INPUTS)
     else:
         assert rust_step_names.isdisjoint(step_names), (
             "expected pure-Python audit workflow to omit Rust audit setup"
