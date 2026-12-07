@@ -125,18 +125,39 @@ The generated `lint` aggregate runs these targets:
   pinned Nose-based detector against the configured duplication families.
 - `lint-actions` runs yamllint, Actionlint, action-validator, and shellcheck
   against workflows and local actions.
+- `check-metadata` validates `[project].classifiers` against the pinned
+  `trove-classifiers` vocabulary, because PyPI checks classifiers only at
+  upload. It runs `scripts/check_package_metadata.py source` through
+  `uv run --only-group dev`, so the lockfile-managed dev dependency supplies
+  the vocabulary and the project is never built. `lint` and `all` run it before
+  any build-dependent target, and generated CI runs it before `make build`:
+  hatchling stops at the first unknown classifier, so a build first would hide
+  the rest.
 - `lint-rust` exists only when `use_rust` is enabled and runs rustdoc, Clippy,
   and Whitaker.
-- `lint` runs the Python, dead-code, duplication, and Actions targets, plus
-  `lint-rust` when `use_rust` is enabled.
+- `lint` runs `check-metadata` first, then the Python, dead-code,
+  duplication, and Actions targets, plus `lint-rust` when `use_rust` is
+  enabled. It does not run `check-dist-metadata`, which needs built
+  distributions; the release workflow runs that check on its artefacts.
 - `audit` exists for both generated variants and runs `pip-audit`; Rust-enabled
   variants delegate to `rust-audit` for `cargo audit`.
+
+`check-dist-metadata` is not part of `lint`, because it needs built
+distributions. It runs the script's `dist` command over the wheels and sdists
+under `DIST_DIR` (default `dist`). `make build-release check-dist-metadata`
+checks a local build; `build-release` uses `uv build`, so it needs no separate
+build frontend. The release workflow runs the same `dist` command on the
+downloaded artefacts before it creates the GitHub release or uploads a wheel.
+`tests/test_classifier_validation.py` drives the script against a rendered
+project of each variant, and drives `make check-metadata` with several bad
+classifiers; maturin rejects no classifiers, so the built-metadata check is the
+backstop for the Rust variant.
 
 `check-fmt` checks Ruff and mdtablefix formatting; the `fmt` target also sorts
 imports. Rust-enabled projects additionally use `cargo fmt`. The Markdown gate
 is `make markdownlint`, which runs markdownlint-cli2 and repository-wide
-spelling. The default `make all` includes build, formatting, lint, typecheck,
-tests, and spelling.
+spelling. The default `make all` runs `check-metadata` before build, then
+formatting, lint, typecheck, tests, and spelling.
 
 With default Git source discovery, `fmt`, `check-fmt`, `lint-python`, and
 `typecheck` validate source discovery and stop with a diagnostic before running

@@ -48,6 +48,50 @@ Run `make audit` as the dependency vulnerability gate. It runs `pip-audit` for
 Python dependencies, and Rust-enabled projects also run `cargo audit` from the
 `rust_extension` crate directory.
 
+## PyPI classifier validation
+
+PyPI validates Trove classifiers only at upload, so a build, an install, and
+`twine check --strict` all pass for a project that the index then rejects (for
+example, `Framework :: Falcon` is not a valid classifier). The project checks
+classifiers earlier, with no network access and no credentials, using
+`scripts/check_package_metadata.py` and the `trove-classifiers` vocabulary
+pinned in the `dev` dependency group. It is a development dependency only; it
+is never a runtime dependency of the generated package.
+
+- `make check-metadata` validates `[project].classifiers` in `pyproject.toml`.
+  It installs only the `dev` group and never builds the project, so a build
+  backend cannot stop it at the first bad classifier. CI runs it as its own
+  step before `make build`, and `make lint` depends on it. Omitted or empty
+  classifiers pass. If `classifiers` is listed in `[project].dynamic`, the
+  source check reports that it cannot inspect the value and leaves the check to
+  the artefacts.
+- `make check-dist-metadata` validates the classifiers that built
+  distributions actually ship: the `*.dist-info/METADATA` of each wheel and the
+  top-level `PKG-INFO` of each source distribution. It searches `DIST_DIR`
+  (default `dist`) recursively, and fails when it finds no distribution. Run
+  `make build-release check-dist-metadata` to check a local build, or
+  `make check-dist-metadata DIST_DIR=path` for another directory.
+- `.github/workflows/release.yml` runs the same check on the downloaded
+  artefacts before it creates the GitHub release or uploads any wheel, so a
+  rejected classifier publishes nothing.
+
+Every unknown classifier, deprecated classifier (with its replacement when
+`trove-classifiers` names one), and duplicate is reported with its source, and
+the command then exits non-zero. Run the script directly through the locked
+environment:
+
+```sh
+uv run --only-group dev python scripts/check_package_metadata.py source
+uv run --only-group dev python scripts/check_package_metadata.py dist dist/
+```
+
+The build backend is not a substitute: hatchling rejects only the first unknown
+classifier at build time, and maturin rejects none.
+
+The vocabulary changes as PyPI adds and deprecates classifiers. Dependabot
+raises pull requests for the `trove-classifiers` pin in `pyproject.toml`; merge
+them with the lockfile update so the check tracks the index.
+
 ## Automation scripts
 
 The [Scripting standards](scripting-standards.md) document provides guidance
@@ -79,9 +123,10 @@ actions under `.github/`.
 - `.github/workflows/audit.yml` runs `make audit` against the default branch
   weekly as the compensating control for the Dependabot CI bypass.
 - `.github/workflows/release.yml` publishes wheels when a `v*.*.*` tag is
-  pushed. It builds a pure Python wheel, creates a GitHub release with
-  generated release notes, downloads wheel artefacts, and uploads them to the
-  tag release.
+  pushed. It builds a pure Python wheel, downloads the wheel artefacts, and
+  validates the classifiers they ship with `scripts/check_package_metadata.py`
+  before it creates a GitHub release with generated release notes and uploads
+  the wheels to the tag release.
 - `.github/workflows/build-wheels.yml` is a reusable workflow for extension
   builds. It accepts a Python version and builds wheels across Linux, Windows,
   and macOS architectures via `.github/actions/build-wheels`.

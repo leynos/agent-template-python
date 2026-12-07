@@ -8,6 +8,8 @@ The helper imports the shared checkout credential assertion from
 
 from __future__ import annotations
 
+import collections.abc as cabc
+
 from tests.helpers.ci_contracts import _checkout_steps_disable_credentials
 from tests.helpers.generated_files import (
     parse_yaml_mapping,
@@ -36,6 +38,7 @@ def _assert_release_workflow_contracts(
     assert "--clobber" in release_workflow, (
         "expected release workflow to overwrite existing wheel assets on rerun"
     )
+    _assert_classifiers_checked_before_publication(release_steps)
     if use_rust:
         assert "build-wheels" in jobs, (
             "expected Rust variant release workflow to build platform wheels"
@@ -60,3 +63,65 @@ def _assert_release_workflow_contracts(
         assert "build-wheels" not in jobs, (
             "expected pure-Python release workflow to skip platform wheel matrix"
         )
+
+
+def _step_index(steps: cabc.Sequence[object], key: str, fragment: str) -> int:
+    """Return the index of the first step whose ``key`` contains ``fragment``.
+
+    Parameters
+    ----------
+    steps : collections.abc.Sequence[object]
+        Parsed job steps in execution order.
+    key : str
+        Step field to search, such as ``uses`` or ``run``.
+    fragment : str
+        Text the field must contain.
+
+    Returns
+    -------
+    int
+        Position of the first matching step.
+
+    Raises
+    ------
+    AssertionError
+        Raised when no step matches.
+    """
+    for index, step in enumerate(steps):
+        if isinstance(step, dict) and fragment in str(step.get(key, "")):
+            return index
+    message = f"expected a release step whose {key} contains {fragment!r}"
+    raise AssertionError(message)
+
+
+def _assert_classifiers_checked_before_publication(
+    steps: cabc.Sequence[object],
+) -> None:
+    """Assert the release job validates built metadata before any publish step.
+
+    The check must read the downloaded artefacts, so it follows the download
+    and Python/uv setup, and it precedes both the GitHub release creation and
+    the asset upload so a rejected classifier publishes nothing.
+
+    Parameters
+    ----------
+    steps : collections.abc.Sequence[object]
+        Parsed ``release`` job steps in execution order.
+
+    Raises
+    ------
+    AssertionError
+        Raised when the check is missing or runs after a publish step.
+    """
+    check = _step_index(steps, "run", "scripts/check_package_metadata.py dist dist")
+    prerequisites = [
+        _step_index(steps, "uses", "actions/download-artifact"),
+        _step_index(steps, "uses", "astral-sh/setup-uv"),
+        _step_index(steps, "uses", "actions/setup-python"),
+    ]
+    release = _step_index(steps, "uses", "softprops/action-gh-release")
+    upload = _step_index(steps, "run", "gh release upload")
+    assert max(prerequisites) < check < release < upload, (
+        "expected artefacts and tooling before the classifier check, and the "
+        "check before the GitHub release and the asset upload"
+    )
