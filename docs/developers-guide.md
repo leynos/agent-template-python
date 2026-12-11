@@ -29,8 +29,11 @@ template itself.
   mains were red for days). Version bumps are deliberate: update the pin, fix
   any new diagnostics, and land both in one pull request (see ADR-004).
 - `make test` — runs the template test suite via `uvx`, supplying
-  Hypothesis, `pytest-copier`, `pyyaml`, `syrupy`, and `make-parser` without a
-  manually managed virtual environment.
+  Hypothesis, `pytest-copier`, `pytest-xdist` (pinned to 3.8.0), `pyyaml`,
+  `syrupy`, and `make-parser` without a manually managed virtual environment.
+  It runs under xdist with `-n $(PYTEST_XDIST_WORKERS)`, which defaults to
+  `auto`; `PYTEST_XDIST_WORKERS=0` runs serially. `--dist loadgroup` keeps
+  every test marked `xdist_group("act")` on one worker.
 - `make spelling` — runs the shared `typos-config-builder` gate over every
   tracked file, so Markdown and the `*.md.jinja` template sources are both
   checked for en-GB-oxendict spelling.
@@ -38,7 +41,12 @@ template itself.
   `RUN_ACT_VALIDATION=1`: act parses every rendered workflow, dry-runs the CI
   job, and executes a trimmed CI job (see `trim_ci_workflow` in
   `tests/test_github_actions_integration.py`). Requires `act` and Docker.
-  `make test WITH_ACT=1` runs the same tests alongside the full suite.
+  `make test WITH_ACT=1` runs the same tests alongside the full suite. The act
+  tests share act's fixed artefact-server port (34567) and the Docker daemon's
+  deterministic container names, so they collide when run on parallel workers.
+  `make test-act` therefore runs serially, and every `act`-marked test also
+  carries `xdist_group("act")` so that `make test WITH_ACT=1` keeps them on one
+  worker; `tests/test_helpers.py` asserts the pairing.
 
 `uvx` is required; the Makefile aborts with an error if it is not found on
 `PATH`.

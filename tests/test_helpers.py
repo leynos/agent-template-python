@@ -8,6 +8,7 @@ contract assertions directly.
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shlex
@@ -882,3 +883,74 @@ def test_assert_contents_read_only_checks_the_parsed_mapping(
     else:
         with pytest.raises(AssertionError):
             assert_contents_read_only(workflow, "fixture")
+
+
+def _decorator_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """Return the dotted mark each decorator applies, with call arguments.
+
+    Parameters
+    ----------
+    function : ast.FunctionDef | ast.AsyncFunctionDef
+        The test function whose decorators are read.
+
+    Returns
+    -------
+    list[str]
+        One unparsed expression per decorator, such as
+        ``pytest.mark.xdist_group('act')``.
+    """
+    return [ast.unparse(decorator) for decorator in function.decorator_list]
+
+
+def test_every_act_test_runs_in_the_act_xdist_group() -> None:
+    """Keep act-backed tests together on one xdist worker.
+
+    act binds a fixed artefact-server port and the Docker daemon names its
+    containers deterministically, so two act runs on parallel workers collide
+    (runs 48776626154 and 48779492375). ``make test`` runs under
+    ``--dist loadgroup``, which honours ``xdist_group`` marks, so every test
+    marked ``act`` must also carry ``xdist_group("act")``.
+
+    Returns
+    -------
+    None
+        The test passes when each ``@pytest.mark.act`` test also carries
+        ``@pytest.mark.xdist_group("act")``, and at least one such test exists.
+    """
+    act_tests = 0
+    ungrouped: list[str] = []
+    for path in sorted(Path(__file__).parent.glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            decorators = _decorator_names(node)
+            if "pytest.mark.act" not in decorators:
+                continue
+            act_tests += 1
+            if "pytest.mark.xdist_group('act')" not in decorators:
+                ungrouped.append(f"{path.name}::{node.name}")
+
+    assert act_tests > 0, "expected at least one act-marked test to guard"
+    assert not ungrouped, (
+        "expected every act-marked test to carry xdist_group('act'), "
+        f"missing on {ungrouped}"
+    )
+
+
+def test_pytest_ini_registers_the_xdist_group_marker() -> None:
+    """Register ``xdist_group`` so serial runs accept the mark.
+
+    ``make test-act`` runs without pytest-xdist, which would otherwise leave
+    the mark unregistered and fail under ``--strict-markers``.
+
+    Returns
+    -------
+    None
+        The test passes when ``pytest.ini`` declares the marker.
+    """
+    config = (Path(__file__).parent.parent / "pytest.ini").read_text(encoding="utf-8")
+
+    assert "xdist_group:" in config, (
+        "expected pytest.ini to register the xdist_group marker for serial runs"
+    )
