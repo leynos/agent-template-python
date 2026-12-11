@@ -882,3 +882,39 @@ def test_assert_contents_read_only_checks_the_parsed_mapping(
     else:
         with pytest.raises(AssertionError):
             assert_contents_read_only(workflow, "fixture")
+
+
+@pytest.mark.parametrize(
+    ("worker", "expected"),
+    [(None, 34567), ("master", 34567), ("gw0", 34567), ("gw3", 34570)],
+)
+def test_act_artifact_server_port_follows_the_xdist_worker(
+    monkeypatch: pytest.MonkeyPatch, worker: str | None, expected: int
+) -> None:
+    """Give each xdist worker its own act artefact-server port.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Sets or clears ``PYTEST_XDIST_WORKER`` for the test.
+    worker : str | None
+        The worker id to simulate, or ``None`` for a serial run.
+    expected : int
+        The port act should be asked to bind.
+
+    Returns
+    -------
+    None
+        The test passes when act's fixed default port is shifted by the
+        worker number and left alone for a serial run.
+    """
+    from tests.test_github_actions_integration import artifact_server_port
+
+    if worker is None:
+        monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    else:
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", worker)
+
+    assert artifact_server_port() == expected, (
+        "expected the act artefact-server port to be 34567 plus the xdist worker number"
+    )

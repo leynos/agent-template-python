@@ -142,6 +142,33 @@ def trim_ci_workflow(workflow: str) -> str:
     return "".join(kept)
 
 
+ACT_ARTIFACT_SERVER_PORT = 34567
+
+
+def artifact_server_port() -> int:
+    """Return the artefact-server port act should bind for this test process.
+
+    act binds a fixed port (34567) for its artefact server, so two act runs on
+    one host collide. Under pytest-xdist each worker takes the next port up,
+    keyed on its ``PYTEST_XDIST_WORKER`` id (``gw0``, ``gw1``, ...); a serial
+    run keeps act's default.
+
+    Returns
+    -------
+    int
+        The port to pass to ``act --artifact-server-port``.
+
+    Examples
+    --------
+    >>> artifact_server_port() >= 34567
+    True
+    """
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "")
+    digits = worker.removeprefix("gw")
+    offset = int(digits) if digits.isdecimal() else 0
+    return ACT_ARTIFACT_SERVER_PORT + offset
+
+
 def run_act(
     project: CopierProject, *, artifact_dir: Path, dry_run: bool = False
 ) -> tuple[int, str]:
@@ -189,6 +216,8 @@ def run_act(
         ACT_IMAGE,
         "--artifact-server-path",
         str(artifact_dir),
+        "--artifact-server-port",
+        str(artifact_server_port()),
         "--json",
         "-b",
     ]
