@@ -27,10 +27,10 @@ MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
 test: ## Run template tests
-	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) tests/
+	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) tests/
 
 test-act: ## Run only the act-backed workflow checks (needs act and Docker)
-	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pytest-xdist --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) -m act -v tests/
+	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) -m act -v tests/
 
 check-fmt: ## Verify template test formatting
 	$(UV) ruff format --check tests/

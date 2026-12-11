@@ -20,7 +20,7 @@ ignore = [
   # to it, published action references, and a quoted upstream log line, not
   # prose; repository prose uses "artefact".
   '\bartifact-name\b',
-  '--artifact-server-path',
+  '--artifact-server-(?:path|port)',
   '\bartifact_dir\b',
   '\b(?:upload|download)-artifact\b',
   'Provided artifact name input during validation is empty',

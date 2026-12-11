@@ -142,10 +142,10 @@ def trim_ci_workflow(workflow: str) -> str:
     return "".join(kept)
 
 
-ACT_ARTIFACT_SERVER_PORT = 34567
+ACT_ARTEFACT_SERVER_PORT = 34567
 
 
-def artifact_server_port() -> int:
+def artefact_server_port() -> int:
     """Return the artefact-server port act should bind for this test process.
 
     act binds a fixed port (34567) for its artefact server, so two act runs on
@@ -160,13 +160,13 @@ def artifact_server_port() -> int:
 
     Examples
     --------
-    >>> artifact_server_port() >= 34567
+    >>> artefact_server_port() >= 34567
     True
     """
     worker = os.environ.get("PYTEST_XDIST_WORKER", "")
     digits = worker.removeprefix("gw")
     offset = int(digits) if digits.isdecimal() else 0
-    return ACT_ARTIFACT_SERVER_PORT + offset
+    return ACT_ARTEFACT_SERVER_PORT + offset
 
 
 def run_act(
@@ -217,7 +217,7 @@ def run_act(
         "--artifact-server-path",
         str(artifact_dir),
         "--artifact-server-port",
-        str(artifact_server_port()),
+        str(artefact_server_port()),
         "--json",
         "-b",
     ]
