@@ -573,7 +573,7 @@ def test_parent_makefile_test_target_uses_requisite_pytest_command() -> None:
     assert (
         "$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 "
         "--with pyyaml --with syrupy --with make-parser pytest "
-        "-n $(PYTEST_XDIST_WORKERS) tests/" in makefile
+        "-n $(PYTEST_XDIST_WORKERS) --dist loadgroup tests/" in makefile
     ), (
         "expected parent Makefile test target to run pytest under xdist through $(UV) "
         "with Hypothesis, pytest-copier, pyyaml, syrupy, make-parser, and act environment wiring"
@@ -882,39 +882,3 @@ def test_assert_contents_read_only_checks_the_parsed_mapping(
     else:
         with pytest.raises(AssertionError):
             assert_contents_read_only(workflow, "fixture")
-
-
-@pytest.mark.parametrize(
-    ("worker", "expected"),
-    [(None, 34567), ("master", 34567), ("gw0", 34567), ("gw3", 34570)],
-)
-def test_act_artefact_server_port_follows_the_xdist_worker(
-    monkeypatch: pytest.MonkeyPatch, worker: str | None, expected: int
-) -> None:
-    """Give each xdist worker its own act artefact-server port.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Sets or clears ``PYTEST_XDIST_WORKER`` for the test.
-    worker : str | None
-        The worker id to simulate, or ``None`` for a serial run.
-    expected : int
-        The port act should be asked to bind.
-
-    Returns
-    -------
-    None
-        The test passes when act's fixed default port is shifted by the
-        worker number and left alone for a serial run.
-    """
-    from tests.test_github_actions_integration import artefact_server_port
-
-    if worker is None:
-        monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-    else:
-        monkeypatch.setenv("PYTEST_XDIST_WORKER", worker)
-
-    assert artefact_server_port() == expected, (
-        "expected the act artefact-server port to be 34567 plus the xdist worker number"
-    )
