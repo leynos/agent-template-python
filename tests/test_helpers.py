@@ -8,7 +8,6 @@ contract assertions directly.
 
 from __future__ import annotations
 
-import ast
 import os
 import re
 import shlex
@@ -885,56 +884,154 @@ def test_assert_contents_read_only_checks_the_parsed_mapping(
             assert_contents_read_only(workflow, "fixture")
 
 
-def _decorator_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
-    """Return the dotted mark each decorator applies, with call arguments.
+class _CollectedItems:
+    """Pytest plugin that keeps the items a collection run produced."""
 
-    Parameters
-    ----------
-    function : ast.FunctionDef | ast.AsyncFunctionDef
-        The test function whose decorators are read.
+    def __init__(self) -> None:
+        """Start with no collected items."""
+        self.items: list[pytest.Item] = []
 
-    Returns
-    -------
-    list[str]
-        One unparsed expression per decorator, such as
-        ``pytest.mark.xdist_group('act')``.
-    """
-    return [ast.unparse(decorator) for decorator in function.decorator_list]
+    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
+        """Record the collected items.
+
+        Parameters
+        ----------
+        items : list[pytest.Item]
+            The items pytest collected, before any later plugin reorders them.
+        """
+        self.items = list(items)
 
 
-def test_every_act_test_runs_in_the_act_xdist_group() -> None:
+def test_every_collected_act_test_runs_in_the_act_xdist_group() -> None:
     """Keep act-backed tests together on one xdist worker.
 
     act binds a fixed artefact-server port and the Docker daemon names its
     containers deterministically, so two act runs on parallel workers collide
     (runs 48776626154 and 48779492375). ``make test`` runs under
-    ``--dist loadgroup``, which honours ``xdist_group`` marks, so every test
-    marked ``act`` must also carry ``xdist_group("act")``.
+    ``--dist loadgroup``, which honours ``xdist_group`` marks, so every
+    collected test marked ``act`` must also carry ``xdist_group("act")``. The
+    check reads the markers of the collected items, so it sees marks applied by
+    parametrization, class or module as well as direct decorators.
 
     Returns
     -------
     None
-        The test passes when each ``@pytest.mark.act`` test also carries
-        ``@pytest.mark.xdist_group("act")``, and at least one such test exists.
+        The test passes when each collected ``act`` item carries an
+        ``xdist_group`` mark whose only argument is ``"act"``, and at least one
+        act item is collected.
     """
-    act_tests = 0
-    ungrouped: list[str] = []
-    for path in sorted(Path(__file__).parent.glob("test_*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            decorators = _decorator_names(node)
-            if "pytest.mark.act" not in decorators:
-                continue
-            act_tests += 1
-            if "pytest.mark.xdist_group('act')" not in decorators:
-                ungrouped.append(f"{path.name}::{node.name}")
+    collected = _CollectedItems()
 
-    assert act_tests > 0, "expected at least one act-marked test to guard"
+    exit_code = pytest.main(
+        [
+            "--collect-only",
+            "--quiet",
+            "-p",
+            "no:cacheprovider",
+            str(Path(__file__).parent / "test_github_actions_integration.py"),
+        ],
+        plugins=[collected],
+    )
+
+    act_items = [item for item in collected.items if item.get_closest_marker("act")]
+    ungrouped = [
+        item.nodeid
+        for item in act_items
+        if [mark.args for mark in item.iter_markers("xdist_group")] != [("act",)]
+    ]
+    assert exit_code == pytest.ExitCode.OK, (
+        f"expected the act test module to collect cleanly, got {exit_code!r}"
+    )
+    assert act_items, "expected at least one collected act-marked test to guard"
     assert not ungrouped, (
-        "expected every act-marked test to carry xdist_group('act'), "
-        f"missing on {ungrouped}"
+        f"expected every act-marked test to carry xdist_group('act'), missing on {ungrouped}"
+    )
+
+
+def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
+    """Return the command ``make -n test`` would run, with a stub ``uvx``.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory that holds the stub ``uvx`` the Makefile resolves.
+    workers : str | None
+        The ``PYTEST_XDIST_WORKERS`` value to pass on the make command line,
+        or ``None`` to leave the Makefile default.
+
+    Returns
+    -------
+    str
+        The standard output of ``make -n test``, which prints the recipe
+        without running it.
+    """
+    shim = tmp_path / "uvx"
+    shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    shim.chmod(0o755)
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"PYTEST_XDIST_WORKERS", "WITH_ACT"}
+    }
+    environment["PATH"] = f"{tmp_path}{os.pathsep}{environment['PATH']}"
+    make_executable = shutil.which("make")
+    assert make_executable is not None, "expected make to be available on PATH"
+    arguments = [make_executable, "-n", "test"]
+    if workers is not None:
+        arguments.append(f"PYTEST_XDIST_WORKERS={workers}")
+
+    result = subprocess.run(
+        arguments,
+        cwd=REPO_ROOT,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, (
+        f"expected make -n test to succeed: {result.stdout}\n{result.stderr}"
+    )
+    return result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell shim")
+@pytest.mark.parametrize(
+    ("workers", "expected"),
+    [
+        (None, "pytest -n auto --dist loadgroup tests/"),
+        ("0", "pytest -n 0 --dist loadgroup tests/"),
+        ("2", "pytest -n 2 --dist loadgroup tests/"),
+    ],
+)
+def test_make_test_expands_the_xdist_worker_count(
+    tmp_path: Path, workers: str | None, expected: str
+) -> None:
+    """Expand ``make test`` to the worker count the caller chose.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory that holds the stub ``uvx``.
+    workers : str | None
+        The ``PYTEST_XDIST_WORKERS`` override, or ``None`` for the default.
+    expected : str
+        The pytest tail the expanded recipe must contain.
+
+    Returns
+    -------
+    None
+        The test passes when the default is ``auto``, ``0`` selects a serial
+        run, and any other value reaches ``-n`` unchanged, each with
+        ``pytest-xdist`` installed and ``--dist loadgroup`` kept.
+    """
+    command = _expanded_make_test_command(tmp_path, workers)
+
+    assert "--with pytest-xdist==3.8.0" in command, (
+        f"expected the expanded make test command to install pytest-xdist: {command}"
+    )
+    assert expected in command, (
+        f"expected the expanded make test command to contain {expected!r}: {command}"
     )
 
 
