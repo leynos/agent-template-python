@@ -571,11 +571,12 @@ def test_parent_makefile_test_target_uses_requisite_pytest_command() -> None:
         "expected parent Makefile to map WITH_ACT to act validation"
     )
     assert (
-        "$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy "
-        "--with make-parser pytest tests/" in makefile
+        "$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist "
+        "--with pyyaml --with syrupy --with make-parser pytest "
+        "-n $(PYTEST_XDIST_WORKERS) tests/" in makefile
     ), (
-        "expected parent Makefile test target to run pytest through $(UV) with "
-        "Hypothesis, pytest-copier, pyyaml, syrupy, make-parser, and act environment wiring"
+        "expected parent Makefile test target to run pytest under xdist through $(UV) "
+        "with Hypothesis, pytest-copier, pyyaml, syrupy, make-parser, and act environment wiring"
     )
 
 

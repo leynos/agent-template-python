@@ -5,6 +5,8 @@ MAKEFLAGS += --no-print-directory
 UV := $(shell command -v uvx 2>/dev/null)
 WITH_ACT ?= 0
 ACT_TEST_ENV = $(if $(filter 1 true yes on,$(WITH_ACT)),RUN_ACT_VALIDATION=1,)
+# Worker count for pytest-xdist's `-n`; set PYTEST_XDIST_WORKERS=0 to run serially.
+PYTEST_XDIST_WORKERS ?= auto
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
 TYPOS_CONFIG_BUILDER = $(UV) --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
@@ -25,10 +27,10 @@ MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
 test: ## Run template tests
-	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy --with make-parser pytest tests/
+	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) tests/
 
 test-act: ## Run only the act-backed workflow checks (needs act and Docker)
-	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy --with make-parser pytest -m act -v tests/
+	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pytest-xdist --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) -m act -v tests/
 
 check-fmt: ## Verify template test formatting
 	$(UV) ruff format --check tests/
