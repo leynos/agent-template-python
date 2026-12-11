@@ -29,7 +29,8 @@ MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 test: ## Run template tests
 	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) --dist loadgroup tests/
 
-# Serial: act runs share the Docker daemon's fixed container names and act's
+# Serial for now, until https://github.com/leynos/agent-template-python/issues/145
+# is fixed: act runs share the Docker daemon's fixed container names and act's
 # artefact-server port 34567, so they collide under xdist (run 48776626154: bind:
 # address already in use; run 48779492375: container name already in use).
 # `make test` keeps the act tests on one worker with `--dist loadgroup`.

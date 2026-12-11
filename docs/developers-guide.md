@@ -44,9 +44,10 @@ template itself.
   `make test WITH_ACT=1` runs the same tests alongside the full suite. The act
   tests share act's fixed artefact-server port (34567) and the Docker daemon's
   deterministic container names, so they collide when run on parallel workers.
-  `make test-act` therefore runs serially, and every `act`-marked test also
-  carries `xdist_group("act")` so that `make test WITH_ACT=1` keeps them on one
-  worker; `tests/test_helpers.py` asserts the pairing.
+  `make test-act` therefore runs serially for now (tracked in issue 145), and
+  every `act`-marked test also carries `xdist_group("act")` so that
+  `make test WITH_ACT=1` keeps them on one worker; `tests/test_helpers.py`
+  asserts the pairing.
 
 `uvx` is required; the Makefile aborts with an error if it is not found on
 `PATH`.
