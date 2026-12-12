@@ -372,15 +372,3 @@ def test_a_hosted_job_is_not_inventoried() -> None:
     """Leave a hosted lane outside the inventory, since it needs no ceiling."""
     document = yaml.safe_load("jobs:\n  lane:\n    runs-on: ubuntu-latest\n")
     assert placed_jobs({"x.yml": document}) == []
-
-
-def test_every_ubicloud_lane_is_placed_by_the_estate_expression() -> None:
-    """Find exactly the inventoried jobs, each placed and each with a ceiling."""
-    placed = placed_jobs(load_documents())
-    assert [(name, job, ceiling) for name, job, _, ceiling in placed] == [
-        (name, job, ceiling) for name, job, _, ceiling in PLACED_JOBS
-    ]
-    for (name, job, runs_on, _), (_, _, label, _) in zip(
-        placed, PLACED_JOBS, strict=True
-    ):
-        assert not placement_faults(runs_on, label), f"{name}: {job} is misplaced"

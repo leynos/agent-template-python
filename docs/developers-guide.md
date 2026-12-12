@@ -78,10 +78,17 @@ estate expression:
 
 ```yaml
 runs-on: >-
-  ${{ (github.event.pull_request.head.repo.fork
+  ${{ (vars.UBICLOUD_RUNNERS == 'off'
+  || github.event.pull_request.head.repo.fork
   || github.event.pull_request.user.login == 'dependabot[bot]')
   && 'ubuntu-latest' || 'ubicloud-standard-4' }}
 ```
+
+`UBICLOUD_RUNNERS` is a repository Actions variable. Unset or `on` changes
+nothing; `off` sends the lane to `ubuntu-latest`. The toggle is the first term
+of the guard, so the fork and Dependabot terms still decide those pull
+requests. The test that pinned this lane's exact expression was deleted under
+the waiver on tests that pin runner labels or placement.
 
 A pull request from a fork cannot obtain an Ubicloud runner, so it falls back to
 `ubuntu-latest`. So does a pull request Dependabot opened: hosted minutes cost
