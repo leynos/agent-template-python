@@ -160,6 +160,11 @@ def free_tcp_port() -> int:
     int
         A port number the kernel chose for the loopback interface.
 
+    Raises
+    ------
+    OSError
+        Raised when the loopback interface refuses the bind.
+
     Examples
     --------
     Pick a port for one act run::
@@ -214,6 +219,91 @@ def uniquify_workflow_name(workflow: str) -> str:
     return renamed
 
 
+UNIQUE_WORKFLOW_NAME = re.compile(r"^name:.* [0-9a-f]{8}[ \\t]*$", re.MULTILINE)
+
+
+def require_unique_workflow_name(project: CopierProject) -> None:
+    """Refuse to run act on a rendered workflow whose name is shared.
+
+    act derives the job container name from the workflow name, so a caller
+    that forgets ``uniquify_workflow_name`` would silently reintroduce the
+    container-name collision. A project without a rendered ``ci.yml`` is not
+    checked.
+
+    Parameters
+    ----------
+    project
+        Rendered project whose ``.github/workflows/ci.yml`` act will run.
+
+    Raises
+    ------
+    AssertionError
+        Raised when ``ci.yml`` exists and its top-level name has no random
+        suffix from ``uniquify_workflow_name``.
+
+    Examples
+    --------
+    Check before launching act::
+
+        require_unique_workflow_name(project)
+    """
+    workflow = project.path / ".github" / "workflows" / "ci.yml"
+    if not workflow.is_file():
+        return
+    assert UNIQUE_WORKFLOW_NAME.search(workflow.read_text(encoding="utf-8")), (
+        "ci.yml has a shared workflow name; call uniquify_workflow_name first"
+    )
+
+
+def act_isolation_flags(cache_dir: Path) -> list[str]:
+    """Return the act flags that keep parallel runs from sharing resources.
+
+    The flags give one run its own artefact-server port on loopback, cache
+    server path, action-clone directory and tool-cache directory. act mounts
+    one named volume, ``act-toolcache``, at /opt/hostedtoolcache in every job
+    container and offers no option to change it; two jobs running
+    ``setup-python`` for one version would install into it at once and one
+    would see a half-written standard library (``No module named 'uuid'``, run
+    48956272569), so each run gets a subdirectory of it.
+
+    Parameters
+    ----------
+    cache_dir
+        Directory owned by this run for act's cache server and action clones.
+
+    Returns
+    -------
+    list[str]
+        Command-line arguments to splice into the act command.
+
+    Raises
+    ------
+    OSError
+        Raised if no loopback port can be bound.
+
+    Examples
+    --------
+    Splice the flags into an act command::
+
+        command = ["act", "pull_request", *act_isolation_flags(tmp_path / "act")]
+    """
+    tool_cache = f"/opt/hostedtoolcache/{uuid.uuid4().hex[:8]}"
+    return [
+        "--artifact-server-addr",
+        "127.0.0.1",
+        "--artifact-server-port",
+        str(free_tcp_port()),
+        "--cache-server-path",
+        str(cache_dir),
+        "--action-cache-path",
+        str(cache_dir / "actions"),
+        "--env",
+        f"RUNNER_TOOL_CACHE={tool_cache}",
+        "--env",
+        f"AGENT_TOOLSDIRECTORY={tool_cache}",
+    ]
+
+
 def run_act(
     project: CopierProject,
     *,
@@ -251,6 +341,10 @@ def run_act(
     subprocess.TimeoutExpired
         Raised if act exceeds the configured subprocess timeout, after partial
         output is retained in ``artifact_dir / "act.log"``.
+    OSError
+        Raised if no loopback port can be bound for act's artefact server.
+    AssertionError
+        Raised if the rendered ``ci.yml`` still has a shared workflow name.
 
     Examples
     --------
@@ -262,18 +356,14 @@ def run_act(
             cache_dir=tmp_path / "act-cache",
         )
 
-    Each call binds its own artefact-server port on 127.0.0.1, its own cache
-    path and its own tool-cache directory inside the container, so calls can run concurrently on parallel xdist workers; make the
-    workflow's name unique with ``uniquify_workflow_name`` first.
+    Each call takes its own isolation flags from ``act_isolation_flags``, so
+    calls can run concurrently on parallel xdist workers. The rendered
+    workflow's name must already be unique (``uniquify_workflow_name``); the
+    call refuses a ``ci.yml`` whose name is not.
     """
     artifact_dir.mkdir(parents=True, exist_ok=True)
     env = docker_environment()
-    # act mounts one named volume, ``act-toolcache``, at /opt/hostedtoolcache in
-    # every job container and offers no option to change it. Two jobs running
-    # ``setup-python`` for the same version would install into it at once and
-    # one sees a half-written standard library (``No module named 'uuid'`` in
-    # run 48956272569). A per-run subdirectory keeps each job's tools apart.
-    tool_cache = f"/opt/hostedtoolcache/{uuid.uuid4().hex[:8]}"
+    require_unique_workflow_name(project)
     command = [
         "act",
         "pull_request",
@@ -285,18 +375,7 @@ def run_act(
         ACT_IMAGE,
         "--artifact-server-path",
         str(artifact_dir),
-        "--artifact-server-addr",
-        "127.0.0.1",
-        "--artifact-server-port",
-        str(free_tcp_port()),
-        "--cache-server-path",
-        str(cache_dir),
-        "--action-cache-path",
-        str(cache_dir / "actions"),
-        "--env",
-        f"RUNNER_TOOL_CACHE={tool_cache}",
-        "--env",
-        f"AGENT_TOOLSDIRECTORY={tool_cache}",
+        *act_isolation_flags(cache_dir),
         "--json",
         "-b",
     ]
@@ -499,10 +578,15 @@ def test_uniquify_workflow_name_rejects_a_workflow_without_a_name() -> None:
         uniquify_workflow_name("on: push\njobs: {}\n")
 
 
+def _flag_values(command: list[str], flag: str) -> list[str]:
+    """Return every argument that follows ``flag`` in an act command."""
+    return [command[index + 1] for index, token in enumerate(command) if token == flag]
+
+
 def test_run_act_gives_each_run_its_own_ports_and_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Pass act a loopback artefact server on a free port and a private cache.
+    """Pass act a loopback artefact server on its own port and private caches.
 
     Parameters
     ----------
@@ -514,15 +598,17 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     Returns
     -------
     None
-        The test passes when the command carries the artefact-server address,
-        a port other than act's default, the caller's cache and action-clone paths and a private
-        tool-cache directory.
+        The test passes when each of two calls carries the artefact-server
+        address, the port ``free_tcp_port`` returned for that call, the caller's
+        cache and action-clone paths, and a tool-cache directory that is a
+        child of ``/opt/hostedtoolcache``, is named by both environment
+        variables and differs between the calls.
     """
-    captured_command: list[str] = []
+    commands: list[list[str]] = []
 
     def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        """Capture the act subprocess command without executing it."""
-        captured_command.extend(command)
+        """Record the act subprocess command without executing it."""
+        commands.append(list(command))
         return subprocess.CompletedProcess(command, 0, "", None)
 
     monkeypatch.setattr(
@@ -541,39 +627,98 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     cache_dir = tmp_path / "act-cache"
 
     run_act(project, artifact_dir=tmp_path / "artefacts", cache_dir=cache_dir)
-    first_port = captured_command[captured_command.index("--artifact-server-port") + 1]
-    captured_command.clear()
     run_act(project, artifact_dir=tmp_path / "artefacts-2", cache_dir=cache_dir)
 
-    def value_of(flag: str) -> str:
-        """Return the argument that follows ``flag`` in the captured command."""
-        return captured_command[captured_command.index(flag) + 1]
+    assert len(commands) == 2, f"expected two act invocations, got {commands}"
+    assert [_flag_values(c, "--artifact-server-port") for c in commands] == [
+        ["45678"],
+        ["45679"],
+    ], "expected each run to take its own port from free_tcp_port"
+    tool_caches: list[str] = []
+    for command in commands:
+        assert _flag_values(command, "--artifact-server-addr") == ["127.0.0.1"], (
+            "expected the artefact server to bind loopback"
+        )
+        assert _flag_values(command, "--cache-server-path") == [str(cache_dir)], (
+            "expected act's cache server to use the per-run cache path"
+        )
+        assert _flag_values(command, "--action-cache-path") == [
+            str(cache_dir / "actions")
+        ], "expected act to clone actions into a per-run directory"
+        variables = dict(
+            entry.split("=", 1)
+            for entry in _flag_values(command, "--env")
+            if entry.startswith(("RUNNER_TOOL_CACHE=", "AGENT_TOOLSDIRECTORY="))
+        )
+        assert set(variables) == {"RUNNER_TOOL_CACHE", "AGENT_TOOLSDIRECTORY"}, (
+            f"expected both tool-cache variables, got {variables}"
+        )
+        assert len(set(variables.values())) == 1, (
+            f"expected both variables to name one directory, got {variables}"
+        )
+        (tool_cache,) = set(variables.values())
+        assert tool_cache.startswith("/opt/hostedtoolcache/"), (
+            f"expected a child of act's tool-cache volume, got {tool_cache}"
+        )
+        assert tool_cache != "/opt/hostedtoolcache/", (
+            "expected a named subdirectory, not the volume root"
+        )
+        tool_caches.append(tool_cache)
+    assert tool_caches[0] != tool_caches[1], (
+        f"expected each run to get its own tool-cache directory, got {tool_caches}"
+    )
 
-    assert value_of("--artifact-server-addr") == "127.0.0.1", (
-        "expected the artefact server to bind loopback"
+
+def test_run_act_refuses_a_shared_workflow_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Refuse a rendered ``ci.yml`` that skipped ``uniquify_workflow_name``.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest fixture used to replace subprocess and environment helpers.
+    tmp_path
+        Temporary directory used as the fake rendered project.
+
+    Returns
+    -------
+    None
+        The test passes when ``run_act`` raises for a bare name, never starts
+        act, and accepts the same workflow once it has been made unique.
+    """
+    launched: list[list[str]] = []
+
+    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        """Record the act subprocess command without executing it."""
+        launched.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", None)
+
+    monkeypatch.setattr(
+        "tests.test_github_actions_integration.docker_environment", dict
     )
-    assert first_port == "45678", "expected the first port from free_tcp_port"
-    assert value_of("--artifact-server-port") == "45679", (
-        "expected each run to ask free_tcp_port for its own port"
+    monkeypatch.setattr(
+        "tests.test_github_actions_integration.container_daemon_socket",
+        lambda _: None,
     )
-    assert value_of("--cache-server-path") == str(cache_dir), (
-        "expected act's cache server to use the per-run cache path"
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("name: CI\njobs: {}\n", encoding="utf-8")
+    project = cast("CopierProject", SimpleNamespace(path=tmp_path))
+    artefacts_dir = tmp_path / "artefacts"
+    cache = tmp_path / "act-cache"
+
+    with pytest.raises(AssertionError, match="uniquify_workflow_name"):
+        run_act(project, artifact_dir=artefacts_dir, cache_dir=cache)
+    assert not launched, "expected act not to start on a shared workflow name"
+
+    workflow.write_text(
+        uniquify_workflow_name(workflow.read_text(encoding="utf-8")),
+        encoding="utf-8",
     )
-    assert value_of("--action-cache-path") == str(cache_dir / "actions"), (
-        "expected act to clone actions into a per-run directory"
-    )
-    tool_caches = [
-        argument
-        for argument in captured_command
-        if argument.startswith(("RUNNER_TOOL_CACHE=", "AGENT_TOOLSDIRECTORY="))
-    ]
-    assert len(tool_caches) == 2, f"expected both tool-cache variables: {tool_caches}"
-    assert {entry.split("=", 1)[1] for entry in tool_caches} != {
-        "/opt/hostedtoolcache"
-    }, "expected a per-run tool-cache directory, not act's shared volume root"
-    assert len({entry.split("=", 1)[1] for entry in tool_caches}) == 1, (
-        "expected both variables to name the same directory"
-    )
+    run_act(project, artifact_dir=artefacts_dir, cache_dir=cache)
+    assert len(launched) == 1, "expected act to start once the name is unique"
 
 
 def iter_json_log_events(logs: str) -> list[dict[str, object]]:
