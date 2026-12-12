@@ -403,12 +403,14 @@ def test_failed_act_retains_coverage_before_result_assertion(
     workflow_dir = coverage_project / ".github" / "workflows"
     workflow_dir.mkdir(parents=True)
     (workflow_dir / "ci.yml").write_text(
-        "uses: leynos/shared-actions/.github/actions/generate-coverage@fixture\n",
+        "name: CI\nuses: leynos/shared-actions/.github/actions/generate-coverage@fixture\n",
         encoding="utf-8",
     )
     logs = act_event("Failure - Main setup", step="Set up tools", result="failure")
 
-    def failed_act(_project: CopierProject, *, artifact_dir: Path) -> tuple[int, str]:
+    def failed_act(
+        _project: CopierProject, *, artifact_dir: Path, cache_dir: Path
+    ) -> tuple[int, str]:
         """Retain the same diagnostic output as a failed Act subprocess."""
         artifact_dir.mkdir(parents=True)
         (artifact_dir / "act.log").write_text(logs, encoding="utf-8")
@@ -599,7 +601,9 @@ def test_run_act_preserves_cross_stream_failure_order(
     project = cast("CopierProject", SimpleNamespace(path=tmp_path))
     artifact_dir = tmp_path / "artefacts"
 
-    code, logs = run_act(project, artifact_dir=artifact_dir)
+    code, logs = run_act(
+        project, artifact_dir=artifact_dir, cache_dir=tmp_path / "act-cache"
+    )
 
     assert code == 127, "run_act should preserve the subprocess exit code"
     assert logs.splitlines() == [early, later], (
@@ -772,7 +776,7 @@ def test_run_act_retains_partial_output_and_reraises_timeout(
     artifact_dir = tmp_path / "artefacts"
 
     with pytest.raises(subprocess.TimeoutExpired, match="timed out") as caught:
-        run_act(project, artifact_dir=artifact_dir)
+        run_act(project, artifact_dir=artifact_dir, cache_dir=tmp_path / "act-cache")
 
     assert caught.value is failure, "run_act should propagate the original timeout"
     assert (artifact_dir / "act.log").read_text(encoding="utf-8") == expected, (
@@ -798,7 +802,7 @@ def test_raising_act_retains_coverage_before_propagating_exception(
     workflow_dir = coverage_project / ".github" / "workflows"
     workflow_dir.mkdir(parents=True)
     (workflow_dir / "ci.yml").write_text(
-        "uses: leynos/shared-actions/.github/actions/generate-coverage@fixture\n",
+        "name: CI\nuses: leynos/shared-actions/.github/actions/generate-coverage@fixture\n",
         encoding="utf-8",
     )
     failure = (
@@ -807,7 +811,9 @@ def test_raising_act_retains_coverage_before_propagating_exception(
         else RuntimeError("Act seam failure")
     )
 
-    def raising_act(_project: CopierProject, *, artifact_dir: Path) -> tuple[int, str]:
+    def raising_act(
+        _project: CopierProject, *, artifact_dir: Path, cache_dir: Path
+    ) -> tuple[int, str]:
         """Raise before the usual subprocess evidence directory is created."""
         assert not artifact_dir.exists(), "the caller should handle a missing directory"
         raise failure
