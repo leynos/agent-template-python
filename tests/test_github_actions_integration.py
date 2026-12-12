@@ -257,12 +257,18 @@ def run_act(
             cache_dir=tmp_path / "act-cache",
         )
 
-    Each call binds its own artefact-server port on 127.0.0.1 and its own cache
-    path, so calls can run concurrently on parallel xdist workers; make the
+    Each call binds its own artefact-server port on 127.0.0.1, its own cache
+    path and its own tool-cache directory inside the container, so calls can run concurrently on parallel xdist workers; make the
     workflow's name unique with ``uniquify_workflow_name`` first.
     """
     artifact_dir.mkdir(parents=True, exist_ok=True)
     env = docker_environment()
+    # act mounts one named volume, ``act-toolcache``, at /opt/hostedtoolcache in
+    # every job container and offers no option to change it. Two jobs running
+    # ``setup-python`` for the same version would install into it at once and
+    # one sees a half-written standard library (``No module named 'uuid'`` in
+    # run 48956272569). A per-run subdirectory keeps each job's tools apart.
+    tool_cache = f"/opt/hostedtoolcache/{uuid.uuid4().hex[:8]}"
     command = [
         "act",
         "pull_request",
@@ -280,6 +286,10 @@ def run_act(
         str(free_tcp_port()),
         "--cache-server-path",
         str(cache_dir),
+        "--env",
+        f"RUNNER_TOOL_CACHE={tool_cache}",
+        "--env",
+        f"AGENT_TOOLSDIRECTORY={tool_cache}",
         "--json",
         "-b",
     ]
@@ -461,7 +471,8 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     -------
     None
         The test passes when the command carries the artefact-server address,
-        a port other than act's default, and the caller's cache path.
+        a port other than act's default, the caller's cache path and a private
+        tool-cache directory.
     """
     captured_command: list[str] = []
 
@@ -495,6 +506,18 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     )
     assert value_of("--cache-server-path") == str(cache_dir), (
         "expected act's cache server to use the per-run cache path"
+    )
+    tool_caches = [
+        argument
+        for argument in captured_command
+        if argument.startswith(("RUNNER_TOOL_CACHE=", "AGENT_TOOLSDIRECTORY="))
+    ]
+    assert len(tool_caches) == 2, f"expected both tool-cache variables: {tool_caches}"
+    assert {entry.split("=", 1)[1] for entry in tool_caches} != {
+        "/opt/hostedtoolcache"
+    }, "expected a per-run tool-cache directory, not act's shared volume root"
+    assert len({entry.split("=", 1)[1] for entry in tool_caches}) == 1, (
+        "expected both variables to name the same directory"
     )
 
 
