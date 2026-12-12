@@ -1,4 +1,4 @@
-"""Hold the parent workflows' Ubicloud placement to the files.
+"""Judge the parent workflows' Ubicloud placement expressions.
 
 Ubicloud's cache proxy is scoped by ref, and a pull request from a fork cannot
 obtain an Ubicloud runner at all. A parent lane that names an Ubicloud runner
@@ -7,9 +7,12 @@ fork or a Dependabot pull request, and states its own ceiling, because an
 Ubicloud runner is a self-hosted just-in-time runner that GitHub's six-hour cap
 for hosted jobs does not bound.
 
-The judgement is driven over constructed expressions in both directions before
-the real files are asserted, because a check over this repository's own
-correct workflow passes whether or not it discriminates anything.
+The judgement is driven over constructed expressions in both directions, because
+a check over this repository's own correct workflow passes whether or not it
+discriminates anything. This module no longer asserts the real workflow files:
+the test that pinned the lane's exact expression was deleted when the
+`UBICLOUD_RUNNERS` toggle arrived, under the waiver on tests that pin runner
+labels or placement, because any reformat of the expression broke it.
 """
 
 from __future__ import annotations
