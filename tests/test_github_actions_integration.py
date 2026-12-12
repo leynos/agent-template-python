@@ -27,7 +27,9 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
+import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,8 +144,80 @@ def trim_ci_workflow(workflow: str) -> str:
     return "".join(kept)
 
 
+def free_tcp_port() -> int:
+    """Return a TCP port on 127.0.0.1 that was free a moment ago.
+
+    act's artefact server defaults to port 34567, so two act runs on parallel
+    xdist workers cannot both bind it. Binding port 0 lets the kernel pick a
+    free port, which ``run_act`` then passes to act explicitly. The port is
+    released before act binds it, so another process could in principle take it
+    in between; the window is a few milliseconds.
+
+    Returns
+    -------
+    int
+        A port number the kernel chose for the loopback interface.
+
+    Examples
+    --------
+    Pick a port for one act run::
+
+        port = free_tcp_port()
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def uniquify_workflow_name(workflow: str) -> str:
+    """Give a rendered workflow a name no other act run shares.
+
+    act names its job container ``act-<workflow name>-<job name>`` followed by
+    a hash of that string, and derives the container's volumes from it. Every
+    test renders the same ``ci.yml`` and runs the same job, so concurrent runs
+    would ask Docker for one container name. Suffixing the top-level ``name:``
+    with a random token makes the name, and so the hash, unique per run.
+
+    Parameters
+    ----------
+    workflow
+        Rendered ``ci.yml`` text with a top-level ``name:`` key.
+
+    Returns
+    -------
+    str
+        The workflow with ``name:`` suffixed by ``-<random token>``.
+
+    Raises
+    ------
+    AssertionError
+        Raised when the workflow has no top-level ``name:`` line, because act
+        would then name the container after the file instead.
+
+    Examples
+    --------
+    Make a rendered workflow's container names unique before running act::
+
+        unique = uniquify_workflow_name(ci_yml.read_text(encoding="utf-8"))
+    """
+    token = uuid.uuid4().hex[:8]
+    renamed, count = re.subn(
+        r"^name:[ \t]*(?P<name>.*?)[ \t]*$",
+        lambda match: f"name: {match.group('name')} {token}",
+        workflow,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    assert count == 1, "rendered ci.yml lacks a top-level name: line"
+    return renamed
+
+
 def run_act(
-    project: CopierProject, *, artifact_dir: Path, dry_run: bool = False
+    project: CopierProject,
+    *,
+    artifact_dir: Path,
+    cache_dir: Path,
+    dry_run: bool = False,
 ) -> tuple[int, str]:
     """Run the generated CI workflow through act.
 
@@ -154,6 +228,9 @@ def run_act(
         executed.
     artifact_dir
         Directory where act should write workflow artefacts.
+    cache_dir
+        Directory for act's cache server. act defaults to one shared
+        ``~/.cache/actcache`` database, so each run gets its own.
     dry_run
         Whether to pass ``--dryrun``, so act resolves the workflow, its jobs
         and the actions they use without executing any step.
@@ -174,7 +251,15 @@ def run_act(
     --------
     Run act for a prepared rendered project::
 
-        code, logs = run_act(project, artifact_dir=tmp_path / "artefacts")
+        code, logs = run_act(
+            project,
+            artifact_dir=tmp_path / "artefacts",
+            cache_dir=tmp_path / "act-cache",
+        )
+
+    Each call binds its own artefact-server port on 127.0.0.1 and its own cache
+    path, so calls can run concurrently on parallel xdist workers; make the
+    workflow's name unique with ``uniquify_workflow_name`` first.
     """
     artifact_dir.mkdir(parents=True, exist_ok=True)
     env = docker_environment()
@@ -189,6 +274,12 @@ def run_act(
         ACT_IMAGE,
         "--artifact-server-path",
         str(artifact_dir),
+        "--artifact-server-addr",
+        "127.0.0.1",
+        "--artifact-server-port",
+        str(free_tcp_port()),
+        "--cache-server-path",
+        str(cache_dir),
         "--json",
         "-b",
     ]
@@ -277,7 +368,11 @@ def test_run_act_forwards_only_explicit_act_github_token(
     monkeypatch.setattr(subprocess, "run", fake_run)
     project = cast("CopierProject", SimpleNamespace(path=tmp_path))
 
-    run_act(project, artifact_dir=tmp_path / "artefacts")
+    run_act(
+        project,
+        artifact_dir=tmp_path / "artefacts",
+        cache_dir=tmp_path / "act-cache",
+    )
     assert (tmp_path / "artefacts" / "act.log").read_text(encoding="utf-8") == (
         "stdout"
     )
@@ -297,6 +392,110 @@ def test_run_act_forwards_only_explicit_act_github_token(
         assert captured_command[secret_index] == expected_secret, (
             "expected run_act to forward ACT_GITHUB_TOKEN as GITHUB_TOKEN secret"
         )
+
+
+def test_free_tcp_port_returns_a_bindable_loopback_port() -> None:
+    """Return a loopback port that a caller can bind straight away.
+
+    Returns
+    -------
+    None
+        The test passes when the port is non-privileged and can be bound.
+    """
+    port = free_tcp_port()
+
+    assert 1024 <= port <= 65535, f"expected an unprivileged port, got {port}"
+    assert port != 34567, "expected a kernel-chosen port, not act's default"
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", port))
+
+
+def test_uniquify_workflow_name_suffixes_only_the_workflow_name() -> None:
+    """Make each rendered workflow's name differ while keeping the rest intact.
+
+    Returns
+    -------
+    None
+        The test passes when two renamings differ, keep the original name as a
+        prefix, and leave other ``name:`` keys (job and step names) untouched.
+    """
+    workflow = "name: CI\n\njobs:\n  lint-test:\n    name: Lint\n"
+
+    first = uniquify_workflow_name(workflow)
+    second = uniquify_workflow_name(workflow)
+
+    assert first != second, "expected each renaming to be unique"
+    assert re.match(r"name: CI [0-9a-f]{8}\n", first), (
+        f"expected a suffixed top-level name, got {first!r}"
+    )
+    assert first.endswith("\n    name: Lint\n"), (
+        "expected nested name: keys to stay unchanged"
+    )
+
+
+def test_uniquify_workflow_name_rejects_a_workflow_without_a_name() -> None:
+    """Refuse a workflow whose container name act would not derive from ``name:``.
+
+    Returns
+    -------
+    None
+        The test passes when the missing name raises ``AssertionError``.
+    """
+    with pytest.raises(AssertionError, match="top-level name"):
+        uniquify_workflow_name("on: push\njobs: {}\n")
+
+
+def test_run_act_gives_each_run_its_own_ports_and_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Pass act a loopback artefact server on a free port and a private cache.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest fixture used to replace subprocess and environment helpers.
+    tmp_path
+        Temporary directory used as the fake rendered project.
+
+    Returns
+    -------
+    None
+        The test passes when the command carries the artefact-server address,
+        a port other than act's default, and the caller's cache path.
+    """
+    captured_command: list[str] = []
+
+    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        """Capture the act subprocess command without executing it."""
+        captured_command.extend(command)
+        return subprocess.CompletedProcess(command, 0, "", None)
+
+    monkeypatch.setattr(
+        "tests.test_github_actions_integration.docker_environment", dict
+    )
+    monkeypatch.setattr(
+        "tests.test_github_actions_integration.container_daemon_socket",
+        lambda _: None,
+    )
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    project = cast("CopierProject", SimpleNamespace(path=tmp_path))
+    cache_dir = tmp_path / "act-cache"
+
+    run_act(project, artifact_dir=tmp_path / "artefacts", cache_dir=cache_dir)
+
+    def value_of(flag: str) -> str:
+        """Return the argument that follows ``flag`` in the captured command."""
+        return captured_command[captured_command.index(flag) + 1]
+
+    assert value_of("--artifact-server-addr") == "127.0.0.1", (
+        "expected the artefact server to bind loopback"
+    )
+    assert value_of("--artifact-server-port") != "34567", (
+        "expected a per-run artefact-server port, not act's shared default"
+    )
+    assert value_of("--cache-server-path") == str(cache_dir), (
+        "expected act's cache server to use the per-run cache path"
+    )
 
 
 def iter_json_log_events(logs: str) -> list[dict[str, object]]:
@@ -633,7 +832,6 @@ def assert_act_result(
     ],
 )
 @pytest.mark.act
-@pytest.mark.xdist_group("act")
 def test_generated_workflow_runs_with_shared_coverage_action(
     act_ready: None,
     copier: CopierFixture,
@@ -692,14 +890,19 @@ def test_generated_workflow_runs_with_shared_coverage_action(
     )
     ci_workflow = project / ".github" / "workflows" / "ci.yml"
     ci_workflow.write_text(
-        trim_ci_workflow(ci_workflow.read_text(encoding="utf-8")), encoding="utf-8"
+        uniquify_workflow_name(
+            trim_ci_workflow(ci_workflow.read_text(encoding="utf-8"))
+        ),
+        encoding="utf-8",
     )
     prepare_git_repository(project)
 
     evidence_root = os.environ.get("ACT_EVIDENCE_DIR")
     evidence_dir = (Path(evidence_root) if evidence_root else tmp_path) / artifact_dir
     try:
-        code, logs = run_act(project, artifact_dir=evidence_dir)
+        code, logs = run_act(
+            project, artifact_dir=evidence_dir, cache_dir=tmp_path / "act-cache"
+        )
     finally:
         coverage_report = project / "coverage.xml"
         if coverage_report.is_file():
@@ -724,7 +927,6 @@ def test_generated_workflow_runs_with_shared_coverage_action(
     [("WiringPure", "wiring_pure", False), ("WiringRust", "wiring_rust", True)],
 )
 @pytest.mark.act
-@pytest.mark.xdist_group("act")
 def test_generated_workflows_parse_and_resolve_under_act(
     act_ready: None,
     copier: CopierFixture,
@@ -778,6 +980,11 @@ def test_generated_workflows_parse_and_resolve_under_act(
         package_name=package,
         use_rust=use_rust,
     )
+    ci_workflow = project / ".github" / "workflows" / "ci.yml"
+    ci_workflow.write_text(
+        uniquify_workflow_name(ci_workflow.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )
     prepare_git_repository(project)
     listed = subprocess.run(
         ["act", "--list"],
@@ -795,7 +1002,12 @@ def test_generated_workflows_parse_and_resolve_under_act(
     unlisted = [file for file in workflows if file not in listed.stdout]
     assert not unlisted, f"act did not list rendered workflows: {unlisted}"
 
-    code, logs = run_act(project, artifact_dir=tmp_path / "artefacts", dry_run=True)
+    code, logs = run_act(
+        project,
+        artifact_dir=tmp_path / "artefacts",
+        cache_dir=tmp_path / "act-cache",
+        dry_run=True,
+    )
     assert code == 0, act_failure_diagnostic(code, logs)
     assert GENERATE_COVERAGE_STEP in logs, (
         "the dry run should resolve the shared coverage step"

@@ -27,15 +27,13 @@ MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
 test: ## Run template tests
-	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) --dist loadgroup tests/
+	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) tests/
 
-# Serial for now, until https://github.com/leynos/agent-template-python/issues/145
-# is fixed: act runs share the Docker daemon's fixed container names and act's
-# artefact-server port 34567, so they collide under xdist (run 48776626154: bind:
-# address already in use; run 48779492375: container name already in use).
-# `make test` keeps the act tests on one worker with `--dist loadgroup`.
+# Parallel under pytest-xdist: each act run binds its own artefact-server port
+# and cache path and renames its workflow, so container names are unique too.
+# Set PYTEST_XDIST_WORKERS=0 to run serially.
 test-act: ## Run only the act-backed workflow checks (needs act and Docker)
-	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy --with make-parser pytest -m act -v tests/
+	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy --with pytest-xdist==3.8.0 --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) -m act -v tests/
 
 check-fmt: ## Verify template test formatting
 	$(UV) ruff format --check tests/
