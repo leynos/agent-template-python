@@ -884,7 +884,9 @@ def test_assert_contents_read_only_checks_the_parsed_mapping(
             assert_contents_read_only(workflow, "fixture")
 
 
-def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
+def _expanded_make_test_command(
+    tmp_path: Path, workers: str | None, target: str = "test"
+) -> str:
     """Return the command ``make -n test`` would run, with a stub ``uvx``.
 
     Parameters
@@ -894,6 +896,8 @@ def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
     workers : str | None
         The ``PYTEST_XDIST_WORKERS`` value to pass on the make command line,
         or ``None`` to leave the Makefile default.
+    target : str
+        The Makefile target to expand, ``test`` by default.
 
     Returns
     -------
@@ -912,7 +916,7 @@ def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
     environment["PATH"] = f"{tmp_path}{os.pathsep}{environment['PATH']}"
     make_executable = shutil.which("make")
     assert make_executable is not None, "expected make to be available on PATH"
-    arguments = [make_executable, "-n", "test"]
+    arguments = [make_executable, "-n", target]
     if workers is not None:
         arguments.append(f"PYTEST_XDIST_WORKERS={workers}")
 
@@ -968,4 +972,35 @@ def test_make_test_expands_the_xdist_worker_count(
     )
     assert expected in command, (
         f"expected the expanded make test command to contain {expected!r}: {command}"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell shim")
+def test_make_test_act_runs_under_xdist_without_serializing_act_tests(
+    tmp_path: Path,
+) -> None:
+    """Run ``make test-act`` under xdist with no worker grouping.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory that holds the stub ``uvx``.
+
+    Returns
+    -------
+    None
+        The test passes when the expanded recipe installs ``pytest-xdist``,
+        passes ``-n`` the shared worker count, selects ``-m act`` and does not
+        ask for ``--dist loadgroup``.
+    """
+    command = _expanded_make_test_command(tmp_path, None, target="test-act")
+
+    assert "--with pytest-xdist==3.8.0" in command, (
+        f"expected make test-act to install pytest-xdist: {command}"
+    )
+    assert "-n auto" in command and "-m act" in command, (
+        f"expected make test-act to run the act tests with -n auto: {command}"
+    )
+    assert "loadgroup" not in command, (
+        f"expected make test-act not to serialize act tests: {command}"
     )

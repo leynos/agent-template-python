@@ -36,6 +36,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from pytest_copier.plugin import CopierFixture, CopierProject
 
 from tests.utilities import container_daemon_socket, docker_environment
@@ -410,19 +412,21 @@ def test_run_act_forwards_only_explicit_act_github_token(
 
 
 def test_free_tcp_port_returns_a_bindable_loopback_port() -> None:
-    """Return a loopback port that a caller can bind straight away.
+    """Return loopback ports the kernel chose, each bindable straight away.
 
     Returns
     -------
     None
-        The test passes when the port is non-privileged and can be bound.
+        The test passes when every port is unprivileged and bindable, and
+        repeated calls do not all return one hard-coded number.
     """
-    port = free_tcp_port()
+    ports = [free_tcp_port() for _ in range(8)]
 
-    assert 1024 <= port <= 65535, f"expected an unprivileged port, got {port}"
-    assert port != 34567, "expected a kernel-chosen port, not act's default"
+    assert len(set(ports)) > 1, f"expected kernel-chosen ports, got {ports}"
+    for port in ports:
+        assert 1024 <= port <= 65535, f"expected an unprivileged port, got {port}"
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", port))
+        sock.bind(("127.0.0.1", ports[-1]))
 
 
 def test_uniquify_workflow_name_suffixes_only_the_workflow_name() -> None:
@@ -446,6 +450,41 @@ def test_uniquify_workflow_name_suffixes_only_the_workflow_name() -> None:
     assert first.endswith("\n    name: Lint\n"), (
         "expected nested name: keys to stay unchanged"
     )
+
+
+_WORKFLOW_NAMES = st.text(
+    alphabet=st.sampled_from("abcXYZ019 -_"),
+    min_size=1,
+    max_size=24,
+).filter(lambda text: text.strip() == text)
+
+
+@given(top=_WORKFLOW_NAMES, nested=_WORKFLOW_NAMES)
+def test_uniquify_workflow_name_property(top: str, nested: str) -> None:
+    """Suffix only the first top-level name, whatever the names contain.
+
+    Parameters
+    ----------
+    top
+        Generated top-level workflow name.
+    nested
+        Generated job name that must stay untouched.
+
+    Returns
+    -------
+    None
+        The test passes when the original name stays a prefix, the suffix is
+        eight hex digits, nested ``name:`` keys are unchanged, and two
+        renamings differ.
+    """
+    workflow = f"name: {top}\njobs:\n  lint-test:\n    name: {nested}\n"
+
+    first = uniquify_workflow_name(workflow)
+    second = uniquify_workflow_name(workflow)
+
+    assert re.match(rf"name: {re.escape(top)} [0-9a-f]{{8}}\n", first), first
+    assert first.endswith(f"\n    name: {nested}\n"), first
+    assert first != second, "expected each renaming to be unique"
 
 
 def test_uniquify_workflow_name_rejects_a_workflow_without_a_name() -> None:
@@ -494,10 +533,17 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
         lambda _: None,
     )
     monkeypatch.setattr(subprocess, "run", fake_run)
+    ports = iter([45678, 45679])
+    monkeypatch.setattr(
+        "tests.test_github_actions_integration.free_tcp_port", lambda: next(ports)
+    )
     project = cast("CopierProject", SimpleNamespace(path=tmp_path))
     cache_dir = tmp_path / "act-cache"
 
     run_act(project, artifact_dir=tmp_path / "artefacts", cache_dir=cache_dir)
+    first_port = captured_command[captured_command.index("--artifact-server-port") + 1]
+    captured_command.clear()
+    run_act(project, artifact_dir=tmp_path / "artefacts-2", cache_dir=cache_dir)
 
     def value_of(flag: str) -> str:
         """Return the argument that follows ``flag`` in the captured command."""
@@ -506,8 +552,9 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     assert value_of("--artifact-server-addr") == "127.0.0.1", (
         "expected the artefact server to bind loopback"
     )
-    assert value_of("--artifact-server-port") != "34567", (
-        "expected a per-run artefact-server port, not act's shared default"
+    assert first_port == "45678", "expected the first port from free_tcp_port"
+    assert value_of("--artifact-server-port") == "45679", (
+        "expected each run to ask free_tcp_port for its own port"
     )
     assert value_of("--cache-server-path") == str(cache_dir), (
         "expected act's cache server to use the per-run cache path"
