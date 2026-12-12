@@ -44,12 +44,13 @@ template itself.
   tests run under xdist like the rest of the suite (`make test-act` uses the
   same `-n $(PYTEST_XDIST_WORKERS)`). Each `run_act` call binds its own
   artefact-server port on `127.0.0.1` (`free_tcp_port`) and its own
-  `--cache-server-path`, a private `RUNNER_TOOL_CACHE` directory (act's
-  `act-toolcache` volume is shared, and concurrent `setup-python` installs
-  corrupted each other), and each rendered workflow gets a unique top-level
-  `name:` (`uniquify_workflow_name`) because act derives the job container
-  name, and its volumes, from the workflow and job names. Without these, the
-  tests collided on port 34567 and on container names (issue 145).
+  `--cache-server-path`, its own `--action-cache-path` (act clones actions into
+  one shared directory otherwise), a private `RUNNER_TOOL_CACHE` directory
+  (act's `act-toolcache` volume is shared, and concurrent `setup-python`
+  installs corrupted each other), and each rendered workflow gets a unique
+  top-level `name:` (`uniquify_workflow_name`) because act derives the job
+  container name, and its volumes, from the workflow and job names. Without
+  these, the tests collided on port 34567 and on container names (issue 145).
 
 `uvx` is required; the Makefile aborts with an error if it is not found on
 `PATH`.

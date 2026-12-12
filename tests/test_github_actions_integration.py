@@ -229,8 +229,11 @@ def run_act(
     artifact_dir
         Directory where act should write workflow artefacts.
     cache_dir
-        Directory for act's cache server. act defaults to one shared
-        ``~/.cache/actcache`` database, so each run gets its own.
+        Directory for act's cache server and its cloned actions. act defaults
+        to one shared ``~/.cache/actcache`` database and one shared
+        ``~/.cache/act`` clone directory, so concurrent runs would clone into
+        the same directories (``Unable to checkout ...: EOF``, run
+        48957105431); each run gets its own.
     dry_run
         Whether to pass ``--dryrun``, so act resolves the workflow, its jobs
         and the actions they use without executing any step.
@@ -286,6 +289,8 @@ def run_act(
         str(free_tcp_port()),
         "--cache-server-path",
         str(cache_dir),
+        "--action-cache-path",
+        str(cache_dir / "actions"),
         "--env",
         f"RUNNER_TOOL_CACHE={tool_cache}",
         "--env",
@@ -471,7 +476,7 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     -------
     None
         The test passes when the command carries the artefact-server address,
-        a port other than act's default, the caller's cache path and a private
+        a port other than act's default, the caller's cache and action-clone paths and a private
         tool-cache directory.
     """
     captured_command: list[str] = []
@@ -506,6 +511,9 @@ def test_run_act_gives_each_run_its_own_ports_and_cache(
     )
     assert value_of("--cache-server-path") == str(cache_dir), (
         "expected act's cache server to use the per-run cache path"
+    )
+    assert value_of("--action-cache-path") == str(cache_dir / "actions"), (
+        "expected act to clone actions into a per-run directory"
     )
     tool_caches = [
         argument
