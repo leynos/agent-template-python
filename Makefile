@@ -5,6 +5,8 @@ MAKEFLAGS += --no-print-directory
 UV := $(shell command -v uvx 2>/dev/null)
 WITH_ACT ?= 0
 ACT_TEST_ENV = $(if $(filter 1 true yes on,$(WITH_ACT)),RUN_ACT_VALIDATION=1,)
+# Worker count for pytest-xdist's `-n`; set PYTEST_XDIST_WORKERS=0 to run serially.
+PYTEST_XDIST_WORKERS ?= auto
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
 TYPOS_CONFIG_BUILDER = $(UV) --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
@@ -25,8 +27,13 @@ MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
 test: ## Run template tests
-	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy --with make-parser pytest tests/
+	$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 --with pyyaml --with syrupy --with make-parser pytest -n $(PYTEST_XDIST_WORKERS) --dist loadgroup tests/
 
+# Serial for now, until https://github.com/leynos/agent-template-python/issues/145
+# is fixed: act runs share the Docker daemon's fixed container names and act's
+# artefact-server port 34567, so they collide under xdist (run 48776626154: bind:
+# address already in use; run 48779492375: container name already in use).
+# `make test` keeps the act tests on one worker with `--dist loadgroup`.
 test-act: ## Run only the act-backed workflow checks (needs act and Docker)
 	RUN_ACT_VALIDATION=1 $(UV) --with hypothesis --with pytest-copier --with pyyaml --with syrupy --with make-parser pytest -m act -v tests/
 

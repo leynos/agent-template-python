@@ -633,6 +633,7 @@ def assert_act_result(
     ],
 )
 @pytest.mark.act
+@pytest.mark.xdist_group("act")
 def test_generated_workflow_runs_with_shared_coverage_action(
     act_ready: None,
     copier: CopierFixture,
@@ -723,6 +724,7 @@ def test_generated_workflow_runs_with_shared_coverage_action(
     [("WiringPure", "wiring_pure", False), ("WiringRust", "wiring_rust", True)],
 )
 @pytest.mark.act
+@pytest.mark.xdist_group("act")
 def test_generated_workflows_parse_and_resolve_under_act(
     act_ready: None,
     copier: CopierFixture,
