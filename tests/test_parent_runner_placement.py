@@ -9,7 +9,7 @@ for hosted jobs does not bound.
 
 The judgement is driven over constructed expressions in both directions, because
 a check over this repository's own correct workflow passes whether or not it
-discriminates anything. This module no longer asserts the real workflow files:
+discriminates anything. This module asserts only the real workflow's `timeout-minutes`:
 the test that pinned the lane's exact expression was deleted when the
 `UBICLOUD_RUNNERS` toggle arrived, under the waiver on tests that pin runner
 labels or placement, because any reformat of the expression broke it.
@@ -35,11 +35,11 @@ FORK_CONDITION = "github.event.pull_request.head.repo.fork"
 DEPENDABOT_CONDITION = "github.event.pull_request.user.login == 'dependabot[bot]'"
 HOSTED_CONDITION = f"({FORK_CONDITION} || {DEPENDABOT_CONDITION})"
 
-# Every job that can land on Ubicloud: workflow, job, runner class and the
-# ceiling it states in minutes. The inventory is exact, so a new Ubicloud lane
-# without a ceiling, or a ceiling removed or changed, fails until reviewed.
-PLACED_JOBS = [
-    ("act-validation.yml", "act-validation", "ubicloud-standard-4", 45),
+# Each job that can land on Ubicloud: workflow, job and the `timeout-minutes`
+# ceiling it states. Only the ceiling is asserted against the real workflow,
+# since the toggle can place the job on either pool and a ceiling bounds both.
+CEILINGS = [
+    ("act-validation.yml", "act-validation", 45),
 ]
 
 # The estate shape: a condition, a quoted hosted arm and a quoted other arm.
@@ -375,3 +375,20 @@ def test_a_hosted_job_is_not_inventoried() -> None:
     """Leave a hosted lane outside the inventory, since it needs no ceiling."""
     document = yaml.safe_load("jobs:\n  lane:\n    runs-on: ubuntu-latest\n")
     assert placed_jobs({"x.yml": document}) == []
+
+
+@pytest.mark.parametrize(("workflow", "job_name", "ceiling"), CEILINGS)
+def test_each_ubicloud_capable_job_states_its_ceiling(
+    workflow: str, job_name: str, ceiling: int
+) -> None:
+    """Hold a lane's `timeout-minutes` without pinning where it runs.
+
+    An Ubicloud runner is a self-hosted just-in-time runner that GitHub's
+    six-hour cap does not bound, and the toggle can place the job on either
+    pool, so the stated ceiling is what ends a hang on both.
+    """
+    job = load_documents()[workflow]["jobs"][job_name]
+    assert job.get("timeout-minutes") == ceiling, (
+        f"{workflow}:{job_name} must state timeout-minutes: {ceiling}, "
+        f"got {job.get('timeout-minutes')!r}"
+    )
