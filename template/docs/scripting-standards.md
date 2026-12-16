@@ -25,22 +25,24 @@ as a default.
 
 ## Language and runtime
 
-- Target Python 3.13 for all new scripts. Older versions may only be used when
+- Target Python 3.14 for all new scripts. Older versions may only be used when
   integration constraints require them, and any exception must be documented
   inline.
 - Each script starts with an `uv` script block so runtime and dependency
   expectations travel with the file. Prefer the shebang
   `#!/usr/bin/env -S uv run --script` followed by the metadata block shown in
-  the example below. `uv run --script` reads the PEP 723 inline metadata block
-  and installs its declared dependencies before execution; `uv run python`
-  invokes the interpreter directly and silently ignores the metadata block, so
-  a directly executed script (`./script.py`) fails at import time because its
-  dependencies were never installed.
+  the example below. Running the script directly (for example, `./script.py`)
+  follows that shebang, so `uv run --script` reads the PEP 723 metadata and
+  installs its declared dependencies before execution. By contrast,
+  `uv run python script.py` starts Python directly and does not consume the
+  script's metadata; use it only when dependencies are managed separately.
 - External processes are invoked via
-  [`cuprum`](https://github.com/leynos/cuprum/) to provide typed,
-  allowlist-based command execution rather than ad‑hoc shell strings. Cuprum's
-  catalogue system ensures only registered programs can be executed, preventing
-  accidental shell access.
+  [`cuprum` v0.2.0-beta2][cuprum-guide] to provide typed, allowlist-based
+  command execution rather than ad‑hoc shell strings. Cuprum's catalogue system
+  reduces accidental invocation of unregistered executables, but registering an
+  interpreter such as `sh`, `bash` or `python` still permits arbitrary code
+  execution through caller-supplied arguments. An explicit executable policy
+  plus separate validation of caller-supplied arguments remain required.
 - File‑system interactions use `pathlib.Path`. Higher‑level operations (for
   example, copying or removing trees) go through the `shutil` standard library
   module.
@@ -48,17 +50,32 @@ as a default.
 ### Cyclopts CLI pattern (environment‑first)
 
 Employ Cyclopts when a script requires parameters, particularly under CI with
-`INPUT_*` variables.
+`INPUT_*` variables. The standalone scripts declare Cyclopts `>=4.3,<5`.
+Version 4.3 supports the `result_action` argument used to invoke the app in
+tests.
 
+Both reference scripts accept `--dry-run`. The contract tests execute them with
+that flag and an output directory under a temporary path, so a consumer can run
+the published examples without invoking external tools or writing into the
+checkout.
+
+<!-- tested-example: cyclopts-cli -->
 ```python
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = ["cyclopts>=4.3,<5", "cuprum==0.2.0b2"]
+# ///
+
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Optional, Annotated
 
 import cyclopts
 from cyclopts import App, Parameter
-from cuprum import Catalogue, sh
+from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
 
 # Map INPUT_<PARAM> → function parameter without additional glue
 app = App(config=cyclopts.config.Env("INPUT_", command=False))
@@ -89,7 +106,7 @@ def default(
     build_dir = (outdir or (project_root / "dist")) / name
 
     if dry_run:
-        print({
+        print(json.dumps({
             "name": name,
             "version": version,
             "target": target,
@@ -98,17 +115,26 @@ def default(
             "deb_depends": deb_depends,
             "rpm_depends": rpm_depends,
             "build_dir": str(build_dir),
-        })
+        }))
         return
 
     build_dir.mkdir(parents=True, exist_ok=True)
-    catalogue = Catalogue.from_programs("tofu")
-    with sh.scoped(catalogue):
-        sh.make("tofu")("plan", cwd=build_dir).run_sync()
+    tofu = Program("tofu")
+    catalogue = ProgramCatalogue.from_programs(tofu, name="packaging")
+    with scoped(catalogue=catalogue):
+        result = sh.make(tofu, catalogue=catalogue)("plan").run_sync(
+            context=ExecutionContext(cwd=build_dir)
+        )
+        if result.exit_code != 0:
+            raise SystemExit(result.exit_code)
 
 def main():
     """CLI Entrypoint"""
     app()
+
+
+if __name__ == "__main__":
+    main()
 
 ```
 
@@ -117,6 +143,7 @@ Guidance:
 - Parameter names should be descriptive and stable. Where a legacy flag name
   must remain available, add an alias:
 
+  <!-- illustrative-example: cyclopts-parameter-name | Needs a command. -->
   ```python
   package_name: Annotated[Optional[str], Parameter(aliases=["--name"])] = None
   ```
@@ -124,268 +151,277 @@ Guidance:
 - Where a specific delimiter is required for an environment list (for example,
   comma‑separated `formats`), specify it per parameter:
 
+  <!-- illustrative-example: cyclopts-parameter-config | Needs a command. -->
   ```python
   formats: Annotated[list[str] | None, Parameter(env_var_split=",")] = None
   ```
 
 - Per‑parameter environment names can be pinned for backwards compatibility:
 
+  <!-- illustrative-example: cyclopts-parameter-output | Needs a command. -->
   ```python
   config_out: Annotated[Optional[Path], Parameter(env_var="INPUT_CONFIG_PATH")] = None
   ```
 
 ## cuprum: typed command execution
 
-Cuprum provides allowlist-based command execution with built-in observability.
-Programs must be registered in a catalogue before they can be executed,
-preventing accidental shell access.
+All new and updated scripts that launch external processes must use cuprum
+v0.2.0-beta2. Pin `cuprum==0.2.0b2` in the script's PEP 723 dependency block or
+the project's dependencies. `0.2.0b2` is the Python packaging spelling of
+v0.2.0-beta2. Do not add plumbum or direct `subprocess` calls for command
+execution. These rules and examples follow the
+[tagged users' guide][cuprum-guide].
+
+Cuprum builds argument vectors without a shell. A catalogue declares known
+programs; a scope restricts which of them may execute. Registering `sh`, `bash`
+or `python` still permits arbitrary code through their arguments. Review the
+executable policy and validate caller-supplied arguments separately.
 
 ### Shared vs local catalogues
 
-For application code in a multi-script repository, use a shared catalogue in a
-common module (for example, `project/utils/commands.py`). This centralizes the
-list of allowed programs and ensures consistent access control across the
-codebase:
+For a multi-script application, declare programs and a shared catalogue in a
+common module, for example `project/utils/commands.py`:
 
+<!-- tested-example: catalogue-definition -->
 ```python
-from project.utils.commands import PROJECT_CATALOGUE
-from cuprum import Catalogue, sh
+from cuprum import Program, ProgramCatalogue
 
-with sh.scoped(PROJECT_CATALOGUE):
-    # All project code uses the shared catalogue
-    ...
+GIT = Program("git")
+CARGO = Program("cargo")
+PROJECT_CATALOGUE = ProgramCatalogue.from_programs(GIT, CARGO, name="project")
 ```
 
-For standalone scripts and tests, define a local catalogue scoped to that
-file's requirements. This keeps scripts self-contained and avoids coupling to
-the main application:
+Use `ProgramCatalogue.from_programs()` for a simple executable list. Use
+`ProjectSettings` with `ProgramCatalogue(projects=...)` when project metadata,
+documentation locations or noise rules are needed. Standalone scripts and tests
+should define a local catalogue containing only the programs they require.
 
+<!-- tested-example: catalogue-scoped-use -->
 ```python
-# In a standalone script or test file
-CATALOGUE = Catalogue.from_programs("git", "cargo")
-```
+from project.utils.commands import GIT, PROJECT_CATALOGUE
+from cuprum import scoped, sh
 
-### Catalogue and allowlisting
-
-```python
-from cuprum import Catalogue, sh
-
-# Define allowed programs for this script
-CATALOGUE = Catalogue.from_programs("git", "cargo", "grep")
-
-# Commands can only be constructed within a scoped catalogue
-with sh.scoped(CATALOGUE):
-    git = sh.make("git")
+with scoped(catalogue=PROJECT_CATALOGUE):
+    git = sh.make(GIT)
     result = git("--no-pager", "log", "-1", "--pretty=%H").run_sync()
+    if not result.ok:
+        raise SystemExit(result.exit_code)
     last_commit = result.stdout.strip()
 ```
 
+`sh.make()` resolves an explicit `catalogue=` first, then the innermost
+`scoped(catalogue=...)`, then the default catalogue. The builder retains its
+resolved catalogue after the scope exits. Prefer a project catalogue rather
+than relying on the default catalogue's built-in tools.
+
+Construction and execution are separate checks: an unregistered program raises
+`UnknownProgramError` at construction; an active scope that forbids a command
+raises `ForbiddenProgramError` at execution, even if its builder used an
+explicit catalogue. `scoped(catalogue=...)` activates that catalogue and
+narrows the allowlist. Nested scopes cannot widen the enclosing allowlist. A
+scope using only `ScopeConfig(allowlist=...)` restricts execution without
+selecting a catalogue. Review `allow()` calls as explicit policy changes.
+
 ### Capturing output and handling failures
 
+<!-- tested-example: capture-output -->
 ```python
-from cuprum import Catalogue, sh
+from cuprum import Program, ProgramCatalogue, RunOutputOptions, scoped, sh
 
-CATALOGUE = Catalogue.from_programs("git", "grep")
+GIT = Program("git")
+CATALOGUE = ProgramCatalogue.from_programs(GIT, name="status-script")
 
-with sh.scoped(CATALOGUE):
-    git = sh.make("git")
-
-    # run_sync() returns CommandResult with exit_code, stdout, stderr
-    result = git("status").run_sync()
-    if result.exit_code != 0:
-        # handle gracefully; result.stderr is available for logging
-        ...
-
-    # Pipelines via the | operator with backpressure handling
-    log_cmd = git("--no-pager", "log", "--oneline")
-    grep_cmd = sh.make("grep")("fix")
-    shortlog = (log_cmd | grep_cmd).run_sync().stdout
+with scoped(catalogue=CATALOGUE):
+    command = sh.make(GIT)("status", "--short")
+    result = command.run_sync(output=RunOutputOptions(capture=True, echo=True))
+    if not result.ok:
+        raise SystemExit(result.exit_code)
+    status = result.stdout
 ```
 
-### Working directory and environment management
+By default, `run_sync()` and `await run()` capture decoded stdout and stderr
+without echoing them. Use `RunOutputOptions` on the run method to select
+capture and echo behaviour. With `capture=False`, captured fields are `None`.
+For byte-exact data use `run_bytes_sync()` or `await run_bytes()` rather than
+re-encoding text output.
 
+A completed child with a non-zero exit code returns `CommandResult` with
+`ok == False`; it does not automatically raise. Check `ok` or `exit_code` and
+follow the called tool's exit-code contract. Missing registered executables
+raise `FileNotFoundError`; catalogue and policy errors, timeouts, cancellation,
+and other execution failures remain exception paths. Do not describe the run
+methods as always returning a result.
+
+### Working directory, environment, input, and deadlines
+
+Execution settings belong on `run_sync()` or `run()`, not on the command
+builder. Pass directory and environment settings through `ExecutionContext`;
+pass `stdin`, `timeout` and `output` to the run method. Builder keywords such as
+`cwd=`, `env=` or `timeout=` raise `TypeError` in beta2.
+
+<!-- tested-example: execution-context-input -->
 ```python
 from pathlib import Path
-from cuprum import Catalogue, sh
+from cuprum import ExecutionContext, Program, ProgramCatalogue, StdinInput, scoped, sh
 
-CATALOGUE = Catalogue.from_programs("git")
+GIT = Program("git")
+CATALOGUE = ProgramCatalogue.from_programs(GIT, name="git-script")
 repo_dir = Path(__file__).resolve().parents[1]
 
-with sh.scoped(CATALOGUE):
-    git = sh.make("git")
+with scoped(catalogue=CATALOGUE):
+    git = sh.make(GIT)
+    result = git("var", "GIT_AUTHOR_IDENT").run_sync(
+        context=ExecutionContext(
+            cwd=repo_dir,
+            env={"GIT_AUTHOR_NAME": "CI", "GIT_AUTHOR_EMAIL": "ci@example.org"},
+        ),
+        timeout=10,
+    )
+    if not result.ok:
+        raise SystemExit(result.exit_code)
 
-    # Working directory via cwd parameter
-    result = git("tag", "--list", cwd=repo_dir).run_sync()
-    tags = result.stdout
-
-    # Environment overrides via env parameter
-    result = git(
-        "config", "user.name", "CI",
-        env={"GIT_AUTHOR_NAME": "CI", "GIT_AUTHOR_EMAIL": "ci@example.org"},
-    ).run_sync()
+    hashed = git("hash-object", "--stdin").run_sync(
+        context=ExecutionContext(cwd=repo_dir),
+        stdin=StdinInput(text="release notes\n"),
+        timeout=10,
+    )
+    if not hashed.ok:
+        raise SystemExit(hashed.exit_code)
 ```
 
-### Keyword arguments as flags
+The default environment overlays the live parent environment at spawn time;
+`ExecutionContext(env={})` still inherits it. For an exact replacement use
+`ExecutionContext(env=values, env_mode=EnvMode.REPLACE)`, importing `EnvMode`
+from `cuprum.context`. Import `UNSET` from the same module to remove a variable
+from an overlay. A replacement environment can omit `PATH`, so prefer an
+absolute executable path for deliberately minimal environments.
 
-Cuprum transforms keyword arguments into `--flag=value` format automatically,
-with underscores converted to hyphens:
+A deadline raises `cuprum.TimeoutExpired`, a `TimeoutError` subclass; partial
+output is available as `exc.output` and `exc.stderr`. Handle it separately from
+a non-zero exit. Async cancellation initiates child teardown and re-raises
+`asyncio.CancelledError`; never swallow cancellation. For commands that spawn
+descendants, consider `ExecutionContext(process_group=...)` with
+`ProcessGroupPolicy.OWN_GROUP` on POSIX when the script must own their cleanup.
 
+### Arguments and presence flags
+
+Each positional argument becomes one argv entry. Spaces and shell
+metacharacters remain literal. Keyword arguments become `--name=value`, with
+underscores converted to hyphens. Booleans are values: `release=True` produces
+`--release=True`, which is unsuitable for Cargo's presence flag. Pass presence
+flags positionally and omit optional arguments before building; `None` is not
+an accepted argument value.
+
+<!-- tested-example: presence-flags -->
 ```python
-from cuprum import Catalogue, sh
+from cuprum import Program, ProgramCatalogue, scoped, sh
 
-CATALOGUE = Catalogue.from_programs("cargo")
+CARGO = Program("cargo")
+CATALOGUE = ProgramCatalogue.from_programs(CARGO, name="build")
 
-with sh.scoped(CATALOGUE):
-    cargo = sh.make("cargo")
-    # Equivalent to: cargo build --release --target=x86_64-unknown-linux-gnu
-    result = cargo("build", release=True, target="x86_64-unknown-linux-gnu").run_sync()
+with scoped(catalogue=CATALOGUE):
+    cargo = sh.make(CARGO)
+    command = cargo("build", "--release", target="x86_64-unknown-linux-gnu")
+    assert command.argv == (
+        "build", "--release", "--target=x86_64-unknown-linux-gnu",
+    )
+    result = command.run_sync()
+    if not result.ok:
+        raise SystemExit(result.exit_code)
 ```
+
+### Pipelines and concurrent commands
+
+Use `|` between command objects to build a pipeline. Check `PipelineResult.ok`
+and inspect `failure_index` or the per-stage results: a successful final stage
+alone does not prove pipeline success. Only final-stage stdout is captured;
+interior stdout feeds the next stage and is `None` in its stage result.
+
+<!-- tested-example: pipeline-results -->
+```python
+from cuprum import Program, ProgramCatalogue, scoped, sh
+
+GIT = Program("git")
+GREP = Program("grep")
+CATALOGUE = ProgramCatalogue.from_programs(GIT, GREP, name="history")
+
+with scoped(catalogue=CATALOGUE):
+    git = sh.make(GIT)
+    grep = sh.make(GREP)
+    result = (git("--no-pager", "log", "--oneline") | grep("fix")).run_sync()
+    # grep exits 1 when there are no matches; apply the caller's policy.
+    if not result.ok:
+        raise SystemExit(1)
+    shortlog = result.stdout
+```
+
+Prefer `run_concurrent()` for async command batches and `run_concurrent_sync()`
+for synchronous callers. Bound the number of children with
+`ConcurrentConfig(concurrency=...)`:
+
+<!-- tested-example: concurrent-commands -->
+```python
+from cuprum import ConcurrentConfig, Program, ProgramCatalogue, run_concurrent, scoped, sh
+
+CARGO = Program("cargo")
+CATALOGUE = ProgramCatalogue.from_programs(CARGO, name="checks")
+
+async def run_all(catalogue=CATALOGUE):
+    with scoped(catalogue=catalogue):
+        cargo = sh.make(CARGO)
+        return await run_concurrent(
+            cargo("check", "--all-targets"),
+            cargo("fmt", "--check"),
+            config=ConcurrentConfig(concurrency=2),
+        )
+```
+
+Inspect the aggregate `ok`, `results` and `failures`. Results follow submission
+order. With `fail_fast=True`, a non-zero exit cancels remaining commands; use
+`submission_indices` and `failure_submission_indices` to map partial results
+back to inputs. For mixed async work, use `asyncio.TaskGroup` when a raised
+exception must cancel and await siblings. Default `asyncio.gather` propagates
+the first exception without cancelling or waiting for siblings; non-zero
+command results do not themselves raise.
 
 ### Observability hooks
 
+Use `sh.observe()` for structured lifecycle events. Hooks receive `ExecEvent`,
+not an object containing `event.result`. Filter by phase before reading fields
+specific to that phase:
+
+<!-- tested-example: observer-exit -->
 ```python
 import logging
-from cuprum import Catalogue, sh, Hook
+from cuprum import Program, ProgramCatalogue, scoped, sh
 
 LOGGER = logging.getLogger(__name__)
-CATALOGUE = Catalogue.from_programs("cargo")
+CARGO = Program("cargo")
+CATALOGUE = ProgramCatalogue.from_programs(CARGO, name="checks")
 
-def log_before(event):
-    LOGGER.info("Executing: %s", event.command)
 
-def log_after(event):
-    LOGGER.info("Completed with exit code %d", event.result.exit_code)
+def log_exit(event):
+    if event.phase == "exit":
+        LOGGER.info("Completed with exit code %s", event.exit_code)
 
-with sh.scoped(CATALOGUE):
-    with sh.observe(Hook(before=log_before, after=log_after)):
-        sh.make("cargo")("check").run_sync()
+
+with scoped(catalogue=CATALOGUE), sh.observe(log_exit):
+    result = sh.make(CARGO)("check").run_sync()
+    if not result.ok:
+        raise SystemExit(result.exit_code)
 ```
 
-### Async execution
-
-For I/O-bound workflows, Cuprum supports async execution:
-
-```python
-import asyncio
-from cuprum import Catalogue, sh
-
-CATALOGUE = Catalogue.from_programs("cargo")
-
-async def run_checks():
-    with sh.scoped(CATALOGUE):
-        cargo = sh.make("cargo")
-        # Async execution with run()
-        result = await cargo("check", "--all-targets").run()
-        return result.exit_code == 0
-
-asyncio.run(run_checks())
-```
-
-#### Task lifetime and `asyncio.gather`
-
-When multiple async commands run concurrently, each task's lifetime must be
-bounded by the enclosing coroutine. Await the tasks with `asyncio.gather`, or
-with `asyncio.TaskGroup` on Python 3.11 and later, so background command work
-cannot escape the calling coroutine.
-
-```python
-import asyncio
-from cuprum import Catalogue, sh
-
-CATALOGUE = Catalogue.from_programs("cargo", "python")
-
-async def run_all():
-    with sh.scoped(CATALOGUE):
-        cargo = sh.make("cargo")
-        python = sh.make("python")
-        results = await asyncio.gather(
-            cargo("check", "--all-targets").run(),
-            python("-m", "pytest", "--tb=short").run(),
-            return_exceptions=True,
-        )
-    return results
-```
-
-`return_exceptions=True` prevents a single task failure from cancelling sibling
-tasks. Callers must inspect each result individually.
-
-#### Cancellation handling
-
-`asyncio.CancelledError` is not suppressed by Cuprum. If a task running `run()`
-is cancelled, for example by a timeout or external signal, the coroutine raises
-`CancelledError` as normal. Authors must not catch `CancelledError` silently.
-
-```python
-async def check_with_timeout():
-    with sh.scoped(CATALOGUE):
-        cargo = sh.make("cargo")
-        try:
-            result = await asyncio.wait_for(
-                cargo("build", "--release").run(), timeout=120.0
-            )
-        except asyncio.TimeoutError:
-            # Handle or re-raise; do not swallow CancelledError
-            raise
-    return result
-```
-
-#### Error propagation
-
-`run()` returns a `CommandResult` and does not raise on non-zero exit codes.
-Subprocess errors are propagated as field values such as `exit_code` and
-`stderr`, not as exceptions. Callers must check `result.exit_code` explicitly.
-The exceptions raised are those from the Python event loop itself, such as
-`CancelledError` and `TimeoutError`, or from catalogue violations such as
-`UnknownProgramError`.
-
-#### Catalogue safety across concurrent tasks
-
-A `Catalogue` instance is safe to share across concurrent tasks because it is
-read-only after construction. `sh.scoped(CATALOGUE)` is a context manager that
-binds the catalogue for the current execution scope. Authors must not mutate
-the catalogue inside a concurrent task. Construct the catalogue once at module
-level and re-use it.
-
-#### Concurrent testing patterns with cmd-mox
-
-Concurrent async script paths use the same catalogue and scoped context in
-tests as they do in production code. `cmd-mox` intercepts at the catalogue
-boundary regardless of whether `run()` or `run_sync()` is used.
-
-```python
-import pytest
-
-
-@pytest.mark.asyncio
-async def test_concurrent_commands_all_succeed(mock_catalogue):
-    mock_catalogue.register("cargo", exit_code=0, stdout="ok\n")
-    mock_catalogue.register("python", exit_code=0, stdout="passed\n")
-
-    results = await run_all()  # function under test
-
-    assert all(r.exit_code == 0 for r in results)
-
-
-@pytest.mark.asyncio
-async def test_gather_continues_after_one_failure(mock_catalogue):
-    mock_catalogue.register("cargo", exit_code=1, stderr="error\n")
-    mock_catalogue.register("python", exit_code=0, stdout="passed\n")
-
-    results = await run_all()
-
-    exit_codes = [r.exit_code for r in results]
-    assert 1 in exit_codes
-    assert 0 in exit_codes
-```
-
-The `mock_catalogue` fixture replaces the real `CATALOGUE`. Authors must inject
-it via a parameter or monkeypatch rather than relying on the module-level
-constant directly.
+Use the `settled` phase and `terminal_outcome` for definitive completion,
+including timeout, cancellation, and spawn failure. Register `after(hook)` with
+a `hook(cmd, result)` callback when completed command results are needed. Hooks
+can affect a run if they raise; protect logging code accordingly. Redact
+secrets before exporting arguments, environment values or output to telemetry.
 
 ## pathlib: robust path manipulation
 
 ### Project roots, joins, and ensuring directories
 
+<!-- illustrative-example: path-roots | Needs a project layout. -->
 ```python
 from __future__ import annotations
 from pathlib import Path
@@ -400,6 +436,7 @@ cfg = PROJECT_ROOT.joinpath("config", "release.toml").resolve()
 
 ### Reading / writing files and atomic updates
 
+<!-- illustrative-example: atomic-file-write | Needs a write test. -->
 ```python
 from pathlib import Path
 import tempfile
@@ -420,6 +457,7 @@ tmp_path.replace(f)  # atomic on POSIX
 
 ### Globbing, filtering, and safe deletion
 
+<!-- illustrative-example: safe-globbing | Deletes a build file. -->
 ```python
 from pathlib import Path
 
@@ -438,22 +476,25 @@ except FileNotFoundError:
 
 ## Cyclopts + cuprum + pathlib together (reference script)
 
+<!-- tested-example: reference-script -->
 ```python
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.13"
-# dependencies = ["cyclopts>=2.9", "cuprum", "cmd-mox"]
+# requires-python = ">=3.14"
+# dependencies = ["cyclopts>=4.3,<5", "cuprum==0.2.0b2"]
 # ///
 
 from __future__ import annotations
+import json
 from pathlib import Path
 from typing import Optional, Annotated
 
 import cyclopts
 from cyclopts import App, Parameter
-from cuprum import Catalogue, sh
+from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
 
-CATALOGUE = Catalogue.from_programs("git")
+GIT = Program("git")
+CATALOGUE = ProgramCatalogue.from_programs(GIT, name="package-script")
 
 app = App(config=cyclopts.config.Env("INPUT_", command=False))
 
@@ -468,23 +509,45 @@ def main(
 ):
     project_root = Path(__file__).resolve().parents[1]
     dist = (outdir or (project_root / "dist")) / bin_name
-    dist.mkdir(parents=True, exist_ok=True)
 
     if not dry_run:
-        with sh.scoped(CATALOGUE):
-            git = sh.make("git")
-            git("tag", f"v{version}", cwd=project_root).run_sync()
+        dist.mkdir(parents=True, exist_ok=True)
+        with scoped(catalogue=CATALOGUE):
+            git = sh.make(GIT, catalogue=CATALOGUE)
+            tag = f"v{version}"
+            result = git("tag", tag).run_sync(context=ExecutionContext(cwd=project_root))
+            if result.exit_code != 0:
+                head = git("rev-parse", "HEAD").run_sync(context=ExecutionContext(cwd=project_root))
+                # Resolve the peeled ref: a bare tag name returns the tag
+                # object for an annotated tag, not the commit it points at,
+                # so the comparison below would never match. The explicit
+                # `refs/tags/` namespace also stops a same-named branch from
+                # shadowing the tag.
+                tagged = git(
+                    "rev-parse", f"refs/tags/{tag}^{{}}"
+                ).run_sync(context=ExecutionContext(cwd=project_root))
+                tag_matches_head = (
+                    head.exit_code == 0
+                    and tagged.exit_code == 0
+                    and tagged.stdout.strip() == head.stdout.strip()
+                )
+                if not tag_matches_head:
+                    raise SystemExit(result.exit_code)
 
-    print({
+    print(json.dumps({
         "bin_name": bin_name,
         "version": version,
         "formats": formats or [],
         "dist": str(dist),
-    })
+    }))
 
 if __name__ == "__main__":
     app()
 ```
+
+Both reference scripts print one JSON object on standard output during a dry
+run, and the test below parses it with `json.loads` rather than matching a
+Python dictionary representation.
 
 ## Testing expectations
 
@@ -502,32 +565,41 @@ if __name__ == "__main__":
 
 ### Mocking Python dependencies (pytest-mock) and environment (monkeypatch)
 
+<!-- tested-example: pytest-environment -->
 ```python
-import os
-from pathlib import Path
-from cyclopts.testing import invoke
+import json
+
 from scripts.package import app
 
 
-def test_reads_env_and_defaults(monkeypatch, tmp_path):
+def test_reads_env_and_defaults(monkeypatch, tmp_path, capsys):
     # Arrange env for Cyclopts
     monkeypatch.setenv("INPUT_BIN_NAME", "demo")
     monkeypatch.setenv("INPUT_VERSION", "1.2.3")
     monkeypatch.setenv("INPUT_FORMATS", "deb rpm")  # whitespace or newlines
 
-    # Exercise
-    result = invoke(app, [])
+    # Exercise; dry-run avoids filesystem and command side effects
+    app(
+        ["--dry-run", "--outdir", str(tmp_path)],
+        result_action="return_value",
+    )
 
     # Assert
-    assert result.exit_code == 0
-    assert '"version": "1.2.3"' in result.stdout
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["version"] == "1.2.3"
+```
 
+Patch a helper with `pytest-mock` when a dependency must be replaced. The
+following test needs a consumer project that provides `scripts.helpers` and the
+`pytest-mock` plugin:
 
+<!-- illustrative-example: pytest-mock | Needs a consumer project. -->
+```python
 def test_patch_python_dependency(mocker):
     # Example: patch a helper function used by the script
     from scripts import helpers
 
-    mocker.patch_object(helpers, "compute_checksum", return_value="deadbeef")
+    mocker.patch.object(helpers, "compute_checksum", return_value="deadbeef")
     assert helpers.compute_checksum(b"abc") == "deadbeef"
 ```
 
@@ -535,37 +607,50 @@ def test_patch_python_dependency(mocker):
 
 Enable the plugin in `conftest.py`:
 
+<!-- illustrative-example: pytest-plugin | Needs a consumer project. -->
 ```python
 pytest_plugins = ("cmd_mox.pytest_plugin",)
 ```
 
+The tests below disable the plugin's automatic lifecycle so they can show each
+record, replay and verify step explicitly. Cmd-mox intercepts executable lookup
+through PATH shims; keep the production catalogue in place. This also applies
+to async command batches.
+
+<!-- tested-example: cmd-mox-tests -->
 ```python
-from cuprum import Catalogue, sh
+import pytest
+from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
 
-CATALOGUE = Catalogue.from_programs("git")
+GIT = Program("git")
+CATALOGUE = ProgramCatalogue.from_programs(GIT, name="git-tests")
 
 
-def test_git_tag_happy_path(cmd_mox, monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+@pytest.mark.cmd_mox(auto_lifecycle=False)
+def test_git_tag_happy_path(cmd_mox, tmp_path):
 
     # Mock external command behaviour
     cmd_mox.mock("git").with_args("tag", "v1.2.3").returns(exit_code=0)
 
     # Run the code under test while shims are active
     cmd_mox.replay()
-    with sh.scoped(CATALOGUE):
-        sh.make("git")("tag", "v1.2.3").run_sync()
+    with scoped(catalogue=CATALOGUE):
+        sh.make(GIT, catalogue=CATALOGUE)("tag", "v1.2.3").run_sync(
+            context=ExecutionContext(cwd=tmp_path)
+        )
     cmd_mox.verify()
 
 
-def test_git_tag_failure_surface_error(cmd_mox, monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+@pytest.mark.cmd_mox(auto_lifecycle=False)
+def test_git_tag_failure_surface_error(cmd_mox, tmp_path):
 
     cmd_mox.mock("git").with_args("tag", "v1.2.3").returns(exit_code=1, stderr="denied")
 
     cmd_mox.replay()
-    with sh.scoped(CATALOGUE):
-        result = sh.make("git")("tag", "v1.2.3").run_sync()
+    with scoped(catalogue=CATALOGUE):
+        result = sh.make(GIT, catalogue=CATALOGUE)("tag", "v1.2.3").run_sync(
+            context=ExecutionContext(cwd=tmp_path)
+        )
         assert result.exit_code == 1
         assert "denied" in result.stderr
     cmd_mox.verify()
@@ -573,27 +658,32 @@ def test_git_tag_failure_surface_error(cmd_mox, monkeypatch, tmp_path):
 
 ### Spies and passthrough capture (turn real calls into fixtures)
 
+<!-- tested-example: cmd-mox-spy -->
 ```python
-from cuprum import Catalogue, sh
+import pytest
+from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
 
-CATALOGUE = Catalogue.from_programs("echo")
+ECHO = Program("echo")
+CATALOGUE = ProgramCatalogue.from_programs(ECHO, name="echo-tests")
 
 
-def test_spy_and_record(cmd_mox, monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+@pytest.mark.cmd_mox(auto_lifecycle=False)
+def test_spy_and_record(cmd_mox, tmp_path):
 
     # Spy records actual usage; passthrough runs the real command
     spy = cmd_mox.spy("echo").passthrough()
 
     cmd_mox.replay()
-    with sh.scoped(CATALOGUE):
-        sh.make("echo")("hello world").run_sync()
+    with scoped(catalogue=CATALOGUE):
+        sh.make(ECHO, catalogue=CATALOGUE)("hello world").run_sync(
+            context=ExecutionContext(cwd=tmp_path)
+        )
     cmd_mox.verify()
 
     # Inspect what happened
     spy.assert_called()
     assert spy.call_count == 1
-    args = spy.invocations[0].argv[1:]
+    args = spy.invocations[0].args
     assert args == ["hello world"]
 ```
 
@@ -628,37 +718,38 @@ def test_spy_and_record(cmd_mox, monkeypatch, tmp_path):
 
 ## Migration guidance (plumbum → cuprum)
 
-**Important semantic change:** Plumbum raises `ProcessExecutionError` on
-non-zero exit codes by default, whereas Cuprum's `run_sync()` always returns a
-`CommandResult` without raising. Code that relied on exception handling for
-failure detection must be rewritten to check `result.exit_code` explicitly.
-This shift improves predictability but requires careful attention when porting
-existing error handling logic.
+Plumbum's default non-zero-exit exception becomes an explicit result check.
+Preserve the original command's success criteria and test both failed child
+results and exceptions that prevent completion.
 
-1. Dependencies: replace `plumbum` with `cuprum` in `pyproject.toml` or the
-   script's `uv` block.
-2. Define a catalogue: create a `Catalogue.from_programs(...)` listing all
-   executables the script requires.
-3. Scope execution: wrap command construction in `with sh.scoped(CATALOGUE):`.
-4. Command construction: replace `local["git"]["args"]` with
-   `sh.make("git")("args")`.
-5. Execution: replace `command()` with `command.run_sync()` and access
-   `result.stdout`, `result.stderr`, `result.exit_code`.
-6. Non‑raising execution: replace `.run(retcode=None)` patterns with
-   `run_sync()` and check `result.exit_code` explicitly. Note that this is now
-   the default behaviour, not a special case.
-7. Working directory: replace `with local.cwd(path):` context manager with
-   `cwd=path` parameter on the command.
-8. Environment: replace `with local.env(VAR=value):` with `env={"VAR": value}`
-   parameter on the command.
-9. Pipelines: the `|` operator works identically; ensure both commands are
-   constructed via `sh.make()`.
-10. Error handling: replace `CommandNotFound` with cuprum's
-    `UnknownProgramError`; replace `ProcessExecutionError` with exit code
-    checks on `CommandResult`.
+1. Replace `plumbum` with the exact `cuprum==0.2.0b2` dependency pin.
+2. Declare each executable as a `Program` and construct the shared or local
+   `ProgramCatalogue` with `from_programs()`.
+3. Activate `scoped(catalogue=CATALOGUE)` and use `sh.make(GIT)` or explicitly
+   bind `sh.make(GIT, catalogue=CATALOGUE)` inside the scope.
+4. Replace `local["git"]["args"]` with `sh.make(GIT)("args")`. Pass presence
+   flags such as `"--release"` positionally, not as Boolean keyword arguments.
+5. Replace `command()` and `.run(retcode=None)` with `.run_sync()`. Inspect
+   `result.ok` or `result.exit_code` and consume `stdout` and `stderr`.
+6. Replace `local.cwd(path)` with
+   `.run_sync(context=ExecutionContext(cwd=path))`.
+7. Replace `local.env(VAR=value)` with
+   `.run_sync(context=ExecutionContext(env={"VAR": value}))`. Use
+   `EnvMode.REPLACE` for exact environments and `UNSET` for removals.
+8. Keep `|` between cuprum commands, but check the whole `PipelineResult`
+   rather than assuming the final stage's exit code represents all stages.
+9. Replace executable-discovery `CommandNotFound` handling with
+   `FileNotFoundError`. Handle `UnknownProgramError` for catalogue membership
+   and `ForbiddenProgramError` for execution policy separately.
+10. Replace `ProcessExecutionError` handling with explicit result checks for
+    completed children. Catch `TimeoutExpired` for deadlines and preserve
+    async cancellation propagation.
+11. Update command tests to use cmd-mox PATH shims and the production catalogue;
+    exercise cwd, environment, argv, output and failure semantics.
 
 ## CI wiring: GitHub Actions (Cyclopts‑first)
 
+<!-- illustrative-example: ci-build-workflow | Needs GitHub Actions. -->
 ```yaml
 - name: Build
   shell: bash
@@ -677,8 +768,8 @@ existing error handling logic.
 
 - Newline‑separated lists are preferred for CI inputs to avoid shell quoting
   issues across platforms.
-- Cuprum's `run_sync()` always returns a `CommandResult`; check `exit_code`
-  explicitly rather than relying on exceptions for non‑zero exits.
+- Completed cuprum commands return a `CommandResult`; check `ok` or
+  `exit_code`. Launch failures, policy errors, and deadlines can still raise.
 - Production code should present friendly error messages; tests may assert raw
   behaviours (non‑zero exits, stderr contents) via `cmd-mox`.
 - On Windows, newline‑separated lists are recommended for `list[Path]` to
@@ -688,4 +779,6 @@ existing error handling logic.
   `UnknownProgramError`.
 
 This document should be referenced when introducing or updating automation
-scripts to maintain a consistent developer experience across the repository.
+scripts to maintain a consistent developer experience across projects.
+
+[cuprum-guide]: https://github.com/leynos/cuprum/blob/v0.2.0-beta2/docs/users-guide.md
