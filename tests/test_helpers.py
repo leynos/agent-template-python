@@ -573,7 +573,7 @@ def test_parent_makefile_test_target_uses_requisite_pytest_command() -> None:
     assert (
         "$(ACT_TEST_ENV) $(UV) --with hypothesis --with pytest-copier --with pytest-xdist==3.8.0 "
         "--with pyyaml --with syrupy --with make-parser pytest "
-        "-n $(PYTEST_XDIST_WORKERS) --dist loadgroup tests/" in makefile
+        "-n $(PYTEST_XDIST_WORKERS) tests/" in makefile
     ), (
         "expected parent Makefile test target to run pytest under xdist through $(UV) "
         "with Hypothesis, pytest-copier, pyyaml, syrupy, make-parser, and act environment wiring"
@@ -884,71 +884,9 @@ def test_assert_contents_read_only_checks_the_parsed_mapping(
             assert_contents_read_only(workflow, "fixture")
 
 
-class _CollectedItems:
-    """Pytest plugin that keeps the items a collection run produced."""
-
-    def __init__(self) -> None:
-        """Start with no collected items."""
-        self.items: list[pytest.Item] = []
-
-    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
-        """Record the collected items.
-
-        Parameters
-        ----------
-        items : list[pytest.Item]
-            The items pytest collected, before any later plugin reorders them.
-        """
-        self.items = list(items)
-
-
-def test_every_collected_act_test_runs_in_the_act_xdist_group() -> None:
-    """Keep act-backed tests together on one xdist worker.
-
-    act binds a fixed artefact-server port and the Docker daemon names its
-    containers deterministically, so two act runs on parallel workers collide
-    (runs 48776626154 and 48779492375). ``make test`` runs under
-    ``--dist loadgroup``, which honours ``xdist_group`` marks, so every
-    collected test marked ``act`` must also carry ``xdist_group("act")``. The
-    check reads the markers of the collected items, so it sees marks applied by
-    parametrization, class or module as well as direct decorators.
-
-    Returns
-    -------
-    None
-        The test passes when each collected ``act`` item carries an
-        ``xdist_group`` mark whose only argument is ``"act"``, and at least one
-        act item is collected.
-    """
-    collected = _CollectedItems()
-
-    exit_code = pytest.main(
-        [
-            "--collect-only",
-            "--quiet",
-            "-p",
-            "no:cacheprovider",
-            str(Path(__file__).parent / "test_github_actions_integration.py"),
-        ],
-        plugins=[collected],
-    )
-
-    act_items = [item for item in collected.items if item.get_closest_marker("act")]
-    ungrouped = [
-        item.nodeid
-        for item in act_items
-        if [mark.args for mark in item.iter_markers("xdist_group")] != [("act",)]
-    ]
-    assert exit_code == pytest.ExitCode.OK, (
-        f"expected the act test module to collect cleanly, got {exit_code!r}"
-    )
-    assert act_items, "expected at least one collected act-marked test to guard"
-    assert not ungrouped, (
-        f"expected every act-marked test to carry xdist_group('act'), missing on {ungrouped}"
-    )
-
-
-def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
+def _expanded_make_test_command(
+    tmp_path: Path, workers: str | None, target: str = "test"
+) -> str:
     """Return the command ``make -n test`` would run, with a stub ``uvx``.
 
     Parameters
@@ -958,6 +896,8 @@ def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
     workers : str | None
         The ``PYTEST_XDIST_WORKERS`` value to pass on the make command line,
         or ``None`` to leave the Makefile default.
+    target : str
+        The Makefile target to expand, ``test`` by default.
 
     Returns
     -------
@@ -976,7 +916,7 @@ def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
     environment["PATH"] = f"{tmp_path}{os.pathsep}{environment['PATH']}"
     make_executable = shutil.which("make")
     assert make_executable is not None, "expected make to be available on PATH"
-    arguments = [make_executable, "-n", "test"]
+    arguments = [make_executable, "-n", target]
     if workers is not None:
         arguments.append(f"PYTEST_XDIST_WORKERS={workers}")
 
@@ -999,9 +939,9 @@ def _expanded_make_test_command(tmp_path: Path, workers: str | None) -> str:
 @pytest.mark.parametrize(
     ("workers", "expected"),
     [
-        (None, "pytest -n auto --dist loadgroup tests/"),
-        ("0", "pytest -n 0 --dist loadgroup tests/"),
-        ("2", "pytest -n 2 --dist loadgroup tests/"),
+        (None, "pytest -n auto tests/"),
+        ("0", "pytest -n 0 tests/"),
+        ("2", "pytest -n 2 tests/"),
     ],
 )
 def test_make_test_expands_the_xdist_worker_count(
@@ -1023,7 +963,7 @@ def test_make_test_expands_the_xdist_worker_count(
     None
         The test passes when the default is ``auto``, ``0`` selects a serial
         run, and any other value reaches ``-n`` unchanged, each with
-        ``pytest-xdist`` installed and ``--dist loadgroup`` kept.
+        ``pytest-xdist`` installed.
     """
     command = _expanded_make_test_command(tmp_path, workers)
 
@@ -1035,19 +975,32 @@ def test_make_test_expands_the_xdist_worker_count(
     )
 
 
-def test_pytest_ini_registers_the_xdist_group_marker() -> None:
-    """Register ``xdist_group`` so serial runs accept the mark.
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX shell shim")
+def test_make_test_act_runs_under_xdist_without_serializing_act_tests(
+    tmp_path: Path,
+) -> None:
+    """Run ``make test-act`` under xdist with no worker grouping.
 
-    ``make test-act`` runs without pytest-xdist, which would otherwise leave
-    the mark unregistered and fail under ``--strict-markers``.
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory that holds the stub ``uvx``.
 
     Returns
     -------
     None
-        The test passes when ``pytest.ini`` declares the marker.
+        The test passes when the expanded recipe installs ``pytest-xdist``,
+        passes ``-n`` the shared worker count, selects ``-m act`` and does not
+        ask for ``--dist loadgroup``.
     """
-    config = (Path(__file__).parent.parent / "pytest.ini").read_text(encoding="utf-8")
+    command = _expanded_make_test_command(tmp_path, None, target="test-act")
 
-    assert "xdist_group:" in config, (
-        "expected pytest.ini to register the xdist_group marker for serial runs"
+    assert "--with pytest-xdist==3.8.0" in command, (
+        f"expected make test-act to install pytest-xdist: {command}"
+    )
+    assert "-n auto" in command and "-m act" in command, (
+        f"expected make test-act to run the act tests with -n auto: {command}"
+    )
+    assert "loadgroup" not in command, (
+        f"expected make test-act not to serialize act tests: {command}"
     )

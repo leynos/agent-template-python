@@ -32,8 +32,7 @@ template itself.
   Hypothesis, `pytest-copier`, `pytest-xdist` (pinned to 3.8.0), `pyyaml`,
   `syrupy`, and `make-parser` without a manually managed virtual environment.
   It runs under xdist with `-n $(PYTEST_XDIST_WORKERS)`, which defaults to
-  `auto`; `PYTEST_XDIST_WORKERS=0` runs serially. `--dist loadgroup` keeps
-  every test marked `xdist_group("act")` on one worker.
+  `auto`; `PYTEST_XDIST_WORKERS=0` runs serially.
 - `make spelling` — runs the shared `typos-config-builder` gate over every
   tracked file, so Markdown and the `*.md.jinja` template sources are both
   checked for en-GB-oxendict spelling.
@@ -42,12 +41,16 @@ template itself.
   job, and executes a trimmed CI job (see `trim_ci_workflow` in
   `tests/test_github_actions_integration.py`). Requires `act` and Docker.
   `make test WITH_ACT=1` runs the same tests alongside the full suite. The act
-  tests share act's fixed artefact-server port (34567) and the Docker daemon's
-  deterministic container names, so they collide when run on parallel workers.
-  `make test-act` therefore runs serially for now (tracked in issue 145), and
-  every `act`-marked test also carries `xdist_group("act")` so that
-  `make test WITH_ACT=1` keeps them on one worker; `tests/test_helpers.py`
-  asserts the pairing.
+  tests run under xdist like the rest of the suite (`make test-act` uses the
+  same `-n $(PYTEST_XDIST_WORKERS)`). Each `run_act` call binds its own
+  artefact-server port on `127.0.0.1` (`free_tcp_port`) and its own
+  `--cache-server-path`, its own `--action-cache-path` (act clones actions into
+  one shared directory otherwise), a private `RUNNER_TOOL_CACHE` directory
+  (act's `act-toolcache` volume is shared, and concurrent `setup-python`
+  installs corrupted each other), and each rendered workflow gets a unique
+  top-level `name:` (`uniquify_workflow_name`) because act derives the job
+  container name, and its volumes, from the workflow and job names. Without
+  these, the tests collided on port 34567 and on container names (issue 145).
 
 `uvx` is required; the Makefile aborts with an error if it is not found on
 `PATH`.
