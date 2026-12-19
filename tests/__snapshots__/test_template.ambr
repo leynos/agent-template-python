@@ -55,6 +55,8 @@
   Available targets:
     build                Build virtual-env and install deps
     build-release        Build artefacts (sdist & wheel)
+    check-metadata       Validate declared PyPI classifiers in pyproject.toml
+    check-dist-metadata  Validate classifiers in built wheels and sdists (DIST_DIR)
     clean                Remove build artefacts
     fmt                  Format sources
     check-fmt            Verify formatting

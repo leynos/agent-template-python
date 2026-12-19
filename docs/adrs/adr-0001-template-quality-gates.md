@@ -84,3 +84,29 @@ This boundary keeps action metadata validation separate from executable
 workflow validation. The developer guide documents its operational invocation,
 and the generated adapter tests cover projection, skipped action types, and
 error diagnostics.
+
+## Addendum (2026-12-06): Trove classifier validation
+
+PyPI validates Trove classifiers only at upload, so a generated project could
+build, pass every gate, and still have its release rejected. Issue
+[#140](https://github.com/leynos/agent-template-python/issues/140) added two
+gates, and the generated `lint` aggregate listed in the Context and Decision
+sections above now includes the first:
+
+- `check-metadata` runs `scripts/check_package_metadata.py source` against
+  `[project].classifiers`. It is the first prerequisite of `lint`, and it runs
+  before `build` in `all` and in generated CI. It runs through
+  `uv run --only-group dev` and never builds the project, because hatchling
+  stops at the first unknown classifier and would hide the rest.
+- `check-dist-metadata` runs the `dist` command over built wheels and source
+  distributions. The release workflow runs the same check on the downloaded
+  artefacts before it creates the GitHub release or uploads a wheel. It is not
+  part of `lint`, because it needs built distributions.
+
+Both checks read the vocabulary from `trove-classifiers`, a `dev`-group
+dependency pinned in `pyproject.toml` (`trove-classifiers==2026.9.21.13`)
+rather than as a Makefile tool variable. The checker imports it as a library,
+so the project's lockfile manages it with the other development dependencies,
+and Dependabot proposes vocabulary updates. It is never a runtime dependency.
+Existing generated projects follow the
+[migration guide](../migrating-to-classifier-validation.md).

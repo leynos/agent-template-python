@@ -9,11 +9,15 @@ repository metadata.
 Generated projects use `make all` as the standard local quality gate. It runs
 these targets in order:
 
+- `check-python-sources`: check that Git can discover the Python sources.
+- `check-metadata`: check the PyPI classifiers in `pyproject.toml` using only
+  the development dependencies, before anything builds the project.
 - `build`: create the local virtual environment and install development
   dependencies with `uv sync --group dev`.
 - `check-fmt`: check Ruff formatting for Python sources and, when Rust is
   enabled, `cargo fmt` for the Rust extension.
-- `lint`: run `lint-python` and, when Rust is enabled, `lint-rust`.
+- `lint`: run `check-metadata`, `lint-python` and, when Rust is enabled,
+  `lint-rust`.
 - `typecheck`: run `ty check`.
 - `test`: run pytest and, when Rust is enabled, Rust tests.
 - `spelling`: regenerate `typos.toml` and check repository-wide spelling.
@@ -40,7 +44,10 @@ isolated tools on Python 3.14. Ambrleaks checks `tests/`; Skylos checks the
 repository, and Vulture checks test helpers. The duplication gate installs its
 pinned Nose detector with the shared verified installer before checking
 duplication families. `make lint-actions` validates GitHub Actions sources with
-actionlint, action-validator, yamllint, and shellcheck.
+actionlint, action-validator, yamllint, and shellcheck. `make lint` also runs
+`make check-metadata`, which rejects unknown, deprecated, and duplicate PyPI
+Trove classifiers in `pyproject.toml` before they can fail an upload; run
+`make check-dist-metadata` to check built wheels and source distributions.
 
 Ruff and `ty` run as isolated tools on Python 3.14; `ty` is pinned to 0.0.56.
 The Makefile pins mdtablefix to 0.6.1 for Markdown table formatting. CI

@@ -92,6 +92,11 @@ jobs:
       - name: Validate Makefile
         run: mbake validate Makefile
 
+      # Before the project build: a build backend such as hatchling stops at
+      # the first unknown classifier, so check them all from the dev group.
+      - name: Check package metadata
+        run: make check-metadata
+
       - name: Install code
         run: make build
 
