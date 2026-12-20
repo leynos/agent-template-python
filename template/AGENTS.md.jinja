@@ -437,9 +437,11 @@ when working on the project:
 - Use item-scoped `#[expect(lint, reason = "...")]`; blanket allowances and
   artificial references that hide unused code are forbidden. Narrow feature and
   test-support compilation boundaries instead. Delete unused helpers unless
-  concrete tracked work justifies retaining them. Every temporary expectation
-  must link to a local issue tracking its removal; a required expectation
-  must explain the constraint without a spurious action marker.
+  concrete tracked work justifies a temporary expectation. Apply the comments
+  and deferred-work policy to every diagnostic suppression: give enduring
+  exceptions a specific reason and link temporary exceptions to an open local
+  issue. Use a narrowly scoped `#[allow(lint, reason = "...")]` only as a last
+  resort when a verified toolchain or macro limitation prevents an expectation.
 - Use `concat!()` to combine long string literals rather than escaping
   newlines with a backslash.
 - Prefer single line versions of functions where appropriate. For example:

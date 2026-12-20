@@ -75,9 +75,11 @@ their removal; permanent exceptions need a justification but not an artificial
 TODO or FIXME. Preserve the required docstrings and contractual documentation.
 {% if use_rust %}
 
-For the Rust extension, use item-scoped `#[expect]` attributes with a `reason`
-that distinguishes a verified, enduring constraint from a temporary exception
-linked to a local issue. Preserve Rustdoc and `SAFETY` explanations.
+For the Rust extension, prefer item-scoped `#[expect]` attributes with a
+`reason`. Use a narrowly scoped `#[allow(lint, reason = "...")]` only as a last
+resort when a verified toolchain or macro limitation prevents an expectation.
+Give enduring diagnostic exceptions a specific reason and link temporary
+exceptions to an open local issue. Preserve Rustdoc and `SAFETY` explanations.
 {% endif %}
 
 ## Automation scripts

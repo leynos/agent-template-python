@@ -65,14 +65,18 @@ def _assert_comments_and_deferred_work_contract(agents: str, *, use_rust: bool) 
     assert "## Comments and deferred work" in agents, (
         "expected generated AGENTS.md to include the deferred-work policy"
     )
-    rust_expectation_policy = (
-        "Every temporary expectation must link to a local issue tracking its "
-        "removal; a required expectation must explain the constraint without a "
-        "spurious action marker."
+    rust_suppression_policy = (
+        "Apply the comments and deferred-work policy to every diagnostic "
+        "suppression: give enduring exceptions a specific reason and link "
+        "temporary exceptions to an open local issue.",
+        'Use a narrowly scoped `#[allow(lint, reason = "...")]` only as a last '
+        "resort when a verified toolchain or macro limitation prevents an "
+        "expectation.",
     )
-    assert (rust_expectation_policy in normalized) is use_rust, (
-        "expected Rust-specific expectation policy only in the extension variant"
-    )
+    for clause in rust_suppression_policy:
+        assert (clause in normalized) is use_rust, (
+            f"expected Rust-specific policy {clause!r} only in the extension variant"
+        )
 
 
 def _assert_agents_make_targets_mirror_makefile(
