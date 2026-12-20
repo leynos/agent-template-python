@@ -119,7 +119,7 @@ def assert_generated_tooling_contracts(
         use_rust=use_rust,
         python_version=python_version,
     )
-    _assert_agents_contracts(agents)
+    _assert_agents_contracts(agents, use_rust=use_rust)
     _assert_agents_make_targets_mirror_makefile(
         agents=agents,
         makefile=makefile,

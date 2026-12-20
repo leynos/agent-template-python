@@ -18,8 +18,10 @@
   Pyright for type-checking.
 - **Use `TypedDict` or `Dataclass` for structured data where appropriate.** For
   internal-only usage, prefer `@dataclass(slots=True)`.
-- **Avoid `Any`.** Use `Unknown`, generics, or `cast()` when necessary—always
-  document why `Any` is acceptable if used.
+- **Avoid `Any`.** Prefer precise types, generics, or validated narrowing. Use
+  `cast()` only when the underlying invariant is established. If `Any` is
+  unavoidable, explain the specific constraint rather than an avoidable
+  deficiency.
 - **Be explicit with returns.** Use `-> None`, `-> str`, etc., for all public
   functions and class methods.
   - **Favour immutability.** Prefer tuples to lists, and `frozendict` or
@@ -30,8 +32,10 @@
 - **Enable Ruff.** Use Ruff to lint for performance, security, consistency, and
   style issues. Enable fixers and formatters.
 - Use `pyproject.toml` to configure tools like Ruff, Pyright, and Pytest.
-- **Enforce `strict` in Pyright.** Treat all Pyright warnings as CI errors. Use
-  `# pyright: ignore` sparingly and with explanation.
+- **Keep type checking strict.** Treat type-checker diagnostics as actionable.
+  Use the narrowest supported rule and scope for necessary ignores. Follow the
+  [comments and deferred-work policy](../AGENTS.md#comments-and-deferred-work)
+  for justifications and local issue tracking.
 - **Avoid side effects at import time.** Modules should not modify global state
   or perform actions on import.
 - **Use `.env` or settings modules** for environment-specific configuration.
@@ -68,8 +72,10 @@ def scale(values: list[float], factor: float) -> list[float]:
     return [v * factor for v in values]
 ```
 
-- **Explain tricky code.** Use inline comments for non-obvious logic or
-  decisions.
+- **Make code express its intent.** Refactor avoidable complexity, and enforce
+  invariants through types, validation, or tests. Preserve useful rationale
+  that the implementation cannot express. Follow the
+  [comments and deferred-work policy](../AGENTS.md#comments-and-deferred-work).
 - **Colocate documentation.** Keep README.md or `docs/` near reusable packages;
   include usage examples.
 

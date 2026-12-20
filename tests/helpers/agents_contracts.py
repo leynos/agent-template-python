@@ -12,7 +12,7 @@ import re
 from tests.helpers.makefile_contracts import _parse_makefile_rules
 
 
-def _assert_agents_contracts(agents: str) -> None:
+def _assert_agents_contracts(agents: str, *, use_rust: bool) -> None:
     """Assert generated assistant guidance documents the testing contracts."""
     assert "meaningful, reviewer-useful contracts" in agents, (
         "expected generated AGENTS.md to require meaningful snapshot contracts"
@@ -29,13 +29,49 @@ def _assert_agents_contracts(agents: str) -> None:
     assert "brittle snapshots" in agents, (
         "expected generated AGENTS.md to warn against brittle snapshot churn"
     )
-    assert "Temporary lint suppressions must include a link" in agents, (
-        "expected generated AGENTS.md to require linked plans for temporary "
-        "lint suppressions"
-    )
+    _assert_comments_and_deferred_work_contract(agents, use_rust=use_rust)
     assert "Keep pytest tests in the top-level `tests/` tree" in agents, (
         "expected generated AGENTS.md to keep pytest discovery compatible with "
         "xdist-backed coverage"
+    )
+
+
+def _assert_comments_and_deferred_work_contract(agents: str, *, use_rust: bool) -> None:
+    """Check complete normative clauses independently of line wrapping."""
+    normalized = " ".join(agents.split())
+    required_clauses = (
+        "Refactor avoidable complexity rather than documenting it.",
+        "Do not narrate the implementation or rationalize remediable deficiencies.",
+        "Where a comment describes a requirement that types, ownership, "
+        "encapsulation, validation, tests, or static analysis could enforce, "
+        "prefer a proportionate enforcement mechanism.",
+        "Every actionable `TODO`, `FIXME`, `HACK`, `XXX`, or equivalent marker "
+        "must reference an open issue in the repository's issue tracker.",
+        "An external issue reference does not replace a local tracking issue.",
+        "Required diagnostic suppressions must carry a specific justification, "
+        "not a spurious `TODO` or `FIXME`.",
+        "Temporary suppressions must reference a local issue tracking their removal.",
+        "Remove obsolete markers and retire resolved workarounds when the supported "
+        "dependency and toolchain ranges permit.",
+        "Reconcile closed or superseded local issues against the implementation.",
+        "Do not expand an unrelated change merely to eliminate comments.",
+        "Confirm that they comply with the comments and deferred-work policy.",
+        "Pylint disables, type-checker ignores, and dead-code allowlists.",
+    )
+    for clause in required_clauses:
+        assert clause in normalized, (
+            f"expected generated AGENTS.md to include policy clause {clause!r}"
+        )
+    assert "## Comments and deferred work" in agents, (
+        "expected generated AGENTS.md to include the deferred-work policy"
+    )
+    rust_expectation_policy = (
+        "Every temporary expectation must link to a local issue tracking its "
+        "removal; a required expectation must explain the constraint without a "
+        "spurious action marker."
+    )
+    assert (rust_expectation_policy in normalized) is use_rust, (
+        "expected Rust-specific expectation policy only in the extension variant"
     )
 
 
