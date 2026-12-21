@@ -269,6 +269,7 @@ def assert_related_guidance(project: Path, *, use_rust: bool) -> None:
 
     typing = read_generated_text(rules / "python-typing.md")
     example = typing.partition("class Box[T = int]:")[2].split("```", 1)[0]
+    assert "def __init__(self, value: T | None = None)" in example
     assert "self.value = value" in example
     assert "type: ignore" not in example
     advice = " ".join(typing.split())
