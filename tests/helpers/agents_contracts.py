@@ -76,7 +76,7 @@ def _assert_comments_and_deferred_work_contract(agents: str, *, use_rust: bool) 
         "Confirm that they comply with the comments and deferred-work policy.",
         "Pylint disables, type-checker ignores, and dead-code allowlists.",
     )
-    policy = _policy_section(agents)
+    policy = _section(agents, "Comments and deferred work")
     for clause in required_clauses:
         assert clause in policy, f"missing policy clause {clause!r}"
     for clause in review_clauses:
@@ -239,10 +239,10 @@ def _documented_make_targets(agents: str) -> set[str]:
     return set(re.findall(r"`make ([a-zA-Z][a-zA-Z_-]*)", agents))
 
 
-def _policy_section(document: str) -> str:
-    """Extract the deferred work section independently of line wrapping."""
-    _, heading, rest = document.partition("\n## Comments and deferred work\n")
-    assert heading, "missing deferred work section"
+def _section(document: str, title: str) -> str:
+    """Extract a named level-two section independently of line wrapping."""
+    _, heading, rest = document.partition(f"\n## {title}\n")
+    assert heading, f"missing section: {title}"
     return " ".join(rest.split("\n## ", 1)[0].split())
 
 
@@ -262,7 +262,7 @@ def assert_related_guidance(project: Path, *, use_rust: bool) -> None:
         If the rendered guidance violates the policy or typing contracts.
     """
     guide = read_generated_text(project / "docs" / "developers-guide.md")
-    policy = _policy_section(guide)
+    policy = _section(guide, "Comments and deferred work")
     link = "(../AGENTS.md#comments-and-deferred-work)"
     assert link in policy
     assert "Reuse open local issues" in policy
@@ -273,12 +273,17 @@ def assert_related_guidance(project: Path, *, use_rust: bool) -> None:
         assert _ALLOW_EXCEPTION in policy
 
     rules = project / ".rules"
-    general = " ".join(read_generated_text(rules / "python-00.md").split())
-    assert link in general
+    general = read_generated_text(rules / "python-00.md")
+    types = _section(general, "Python Typing Practices")
+    assert "Use `cast()` only when the underlying invariant is established." in types
+    tooling = _section(general, "Tooling and Runtime Practices")
+    assert link in tooling
     assert (
-        "Use the narrowest supported rule and scope for necessary ignores." in general
+        "Use the narrowest supported rule and scope for necessary ignores." in tooling
     )
-    assert "enforce invariants through types, validation, or tests." in general
+    documentation = _section(general, "Documentation")
+    assert link in documentation
+    assert "enforce invariants through types, validation, or tests." in documentation
 
     typing = read_generated_text(rules / "python-typing.md")
     example = typing.partition("class Box[T = int]:")[2].split("```", 1)[0]

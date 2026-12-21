@@ -49,7 +49,9 @@ def test_policy_heading_required(guidance: tuple[Path, bool]) -> None:
     project, rust = guidance
     agents = (project / "AGENTS.md").read_text(encoding="utf-8")
     misplaced = agents.replace("## Comments and deferred work", "## Other")
-    with pytest.raises(AssertionError, match="missing deferred work section"):
+    with pytest.raises(
+        AssertionError, match="missing section: Comments and deferred work"
+    ):
         _assert_comments_and_deferred_work_contract(misplaced, use_rust=rust)
 
 
@@ -81,3 +83,29 @@ def test_broader_allow_rejected(guidance: tuple[Path, bool]) -> None:
     )
     with pytest.raises(AssertionError):
         assert_related_guidance(project, use_rust=True)
+
+
+@pytest.mark.parametrize("guidance", [False, True], indirect=True)
+def test_policy_clause_required(guidance: tuple[Path, bool]) -> None:
+    """A heading alone cannot compensate for a deleted policy requirement."""
+    project, rust = guidance
+    agents = (project / "AGENTS.md").read_text(encoding="utf-8")
+    clause = "Refactor avoidable complexity rather than documenting it."
+    assert clause in agents
+    with pytest.raises(AssertionError, match="missing policy clause"):
+        _assert_comments_and_deferred_work_contract(
+            agents.replace(clause, ""), use_rust=rust
+        )
+
+
+@pytest.mark.parametrize("guidance", [False, True], indirect=True)
+def test_misplaced_ignore_rule_rejected(guidance: tuple[Path, bool]) -> None:
+    """The ignore rule must appear under tooling even if repeated elsewhere."""
+    project, rust = guidance
+    path = project / ".rules/python-00.md"
+    text = path.read_text(encoding="utf-8")
+    clause = "Use the narrowest supported rule and scope for necessary ignores."
+    assert clause in text
+    path.write_text(text.replace(clause, "") + "\n" + clause, encoding="utf-8")
+    with pytest.raises(AssertionError):
+        assert_related_guidance(project, use_rust=rust)
