@@ -42,36 +42,35 @@
 
 - **Code before commentary.** Use expressive names, coherent abstractions,
   explicit domain models, and enforceable contracts in preference to
-  explanatory prose. Refactor avoidable complexity rather than documenting
-  it.
+  explanatory prose. Refactor avoidable complexity rather than documenting it.
 - **Document irreducible rationale.** Preserve useful explanations of
-  external constraints, contractual semantics, safety obligations,
-  mathematical reasoning, and substantive design decisions. Do not narrate
-  the implementation or rationalize remediable deficiencies.
+  external constraints, contractual semantics, safety obligations, mathematical
+  reasoning, and substantive design decisions. Do not narrate the
+  implementation or rationalize remediable deficiencies.
 - **Enforce invariants.** Where a comment describes a requirement that
-  types, ownership, encapsulation, validation, tests, or static analysis
-  could enforce, prefer a proportionate enforcement mechanism.
+  types, ownership, encapsulation, validation, tests, or static analysis could
+  enforce, prefer a proportionate enforcement mechanism.
 - **Track deferred work locally.** Every actionable `TODO`, `FIXME`, `HACK`,
-  `XXX`, or equivalent marker must reference an open issue in the
-  repository's issue tracker. Reuse existing issues where applicable. Do not
-  use comments as a backlog.
+  `XXX`, or equivalent marker must reference an open issue in the repository's
+  issue tracker. Reuse existing issues where applicable. Do not use comments as
+  a backlog.
 - **Track external blockers locally.** An external issue reference does not
-  replace a local tracking issue. Record the external dependency, its
-  impact, and the conditions under which the workaround can be removed.
+  replace a local tracking issue. Record the external dependency, its impact,
+  and the conditions under which the workaround can be removed.
 - **Distinguish exceptions from deferred fixes.** Required diagnostic
   suppressions must carry a specific justification, not a spurious `TODO` or
-  `FIXME`. Temporary suppressions must reference a local issue tracking
-  their removal. Address the underlying deficiency rather than suppressing
-  valid diagnostics.
+  `FIXME`. Temporary suppressions must reference a local issue tracking their
+  removal. Address the underlying deficiency rather than suppressing valid
+  diagnostics.
 - **Reconcile action markers.** When modifying affected code or upgrading
-  dependencies, verify associated tracking issues. Remove obsolete markers
-  and retire resolved workarounds when the supported dependency and
-  toolchain ranges permit. Reconcile closed or superseded local issues
-  against the implementation.
+  dependencies, verify associated tracking issues. Remove obsolete markers and
+  retire resolved workarounds when the supported dependency and toolchain
+  ranges permit. Reconcile closed or superseded local issues against the
+  implementation.
 - **Respect scope.** Resolve deficiencies within the authorized scope.
-  Record substantial out-of-scope findings as separate, locally tracked
-  work; consolidate trivial related findings. Do not expand an unrelated
-  change merely to eliminate comments.
+  Record substantial out-of-scope findings as separate, locally tracked work;
+  consolidate trivial related findings. Do not expand an unrelated change
+  merely to eliminate comments.
 
 ## Documentation maintenance
 
@@ -204,10 +203,10 @@
 - **Before review:** Inspect the complete diff, including tests, fixtures,
   scripts, examples, and documentation. Check file-size limits, module
   documentation, doc-comment placement, assertion diagnostics, duplicated test
-  setup, and applicable spelling and formatting gates. Inspect new and
-  modified comments, action markers, workarounds, and diagnostic suppressions.
-  Confirm that they comply with the comments and deferred-work policy. Link
-  relevant roadmap entries, issues, and the ExecPlan in the PR description.
+  setup, and applicable spelling and formatting gates. Inspect new and modified
+  comments, action markers, workarounds, and diagnostic suppressions. Confirm
+  that they comply with the comments and deferred-work policy. Link relevant
+  roadmap entries, issues, and the ExecPlan in the PR description.
 - **Committing:**
   - Only changes that meet all the quality gates above should be committed.
   - Write clear, descriptive commit messages summarizing the change, following

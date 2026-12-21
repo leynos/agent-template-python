@@ -59,13 +59,13 @@ Ruff, keeping the issue reference local even when an upstream issue blocks the
 work.
 
 For an external blocker, record the upstream link, affected dependency or
-compiler and its supported versions, and the condition for removal in the
-local tracking issue. A merged upstream change, a released fix, and a fix
-available within the project's supported version range are different events.
-Verify downstream eligibility when touching the affected code or updating a
+compiler and its supported versions, and the condition for removal in the local
+tracking issue. A merged upstream change, a released fix, and a fix available
+within the project's supported version range are different events. Verify
+downstream eligibility when touching the affected code or updating a
 dependency. Remove fixed workarounds and stale markers, or update the local
-issue with the remaining blocker. Do not reopen completed work merely because
-a comment remains.
+issue with the remaining blocker. Do not reopen completed work merely because a
+comment remains.
 
 Use the narrowest applicable Ruff, Pylint, or type-checker suppression and
 justify the specific constraint. Apply the same policy to dead-code allowlists:

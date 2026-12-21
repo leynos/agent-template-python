@@ -124,8 +124,8 @@ text_box: Box[str] = Box("contents")
 ```
 
 A default type parameter supplies a type argument, not a runtime value. An
-explicit type argument may be incompatible with the default type, so do not
-use a diagnostic suppression to fabricate a value for an arbitrary `T`.
+explicit type argument may be incompatible with the default type, so do not use
+a diagnostic suppression to fabricate a value for an arbitrary `T`.
 
 ## Standard Library Generics (PEP 585)
 
