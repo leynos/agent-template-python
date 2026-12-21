@@ -247,7 +247,20 @@ def _policy_section(document: str) -> str:
 
 
 def assert_related_guidance(project: Path, *, use_rust: bool) -> None:
-    """Check that the developer guide and Python rules agree with AGENTS.md."""
+    """Check that the developer guide and Python rules agree with AGENTS.md.
+
+    Parameters
+    ----------
+    project
+        Root of the rendered project.
+    use_rust
+        Whether the guide must include Rust diagnostic guidance.
+
+    Raises
+    ------
+    AssertionError
+        If the rendered guidance violates the policy or typing contracts.
+    """
     guide = read_generated_text(project / "docs" / "developers-guide.md")
     policy = _policy_section(guide)
     link = "(../AGENTS.md#comments-and-deferred-work)"
@@ -269,8 +282,11 @@ def assert_related_guidance(project: Path, *, use_rust: bool) -> None:
 
     typing = read_generated_text(rules / "python-typing.md")
     example = typing.partition("class Box[T = int]:")[2].split("```", 1)[0]
-    assert "def __init__(self, value: T | None = None)" in example
-    assert "self.value = value" in example
+    constructor = example.split("default_box:", 1)[0].strip()
+    assert constructor.splitlines() == [
+        "def __init__(self, value: T | None = None) -> None:",
+        "        self.value = value",
+    ], "Box must preserve the supplied value without a runtime fallback"
     assert "type: ignore" not in example
     advice = " ".join(typing.split())
     baseline = advice.index("configure Ruff for the supported Python baseline.")
