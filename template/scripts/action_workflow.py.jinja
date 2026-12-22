@@ -16,7 +16,7 @@ validation. It is used only by ``make lint-actions`` and is not a runtime API.
 import collections.abc as cabc
 import sys
 import typing as typ
-from pathlib import Path{% if (python_version.split(".")[1] | int) >= 14 %}  # ruff: ignore[typing-only-standard-library-import] - Cyclopts resolves the runtime CLI annotation.{% endif %}
+from pathlib import Path  # ruff: ignore[typing-only-standard-library-import] - Cyclopts resolves the runtime CLI annotation.
 
 import cyclopts
 import yaml

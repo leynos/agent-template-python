@@ -46,7 +46,7 @@ flowchart LR
     Actions --> Actionlint["actionlint and action-validator"]
     Actions --> Shellcheck["yamllint and shellcheck"]
 
-    Format --> Ruff["Ruff 0.16.8"]
+    Format --> Ruff["Ruff 0.17.8"]
     Format --> Markdown["mdtablefix 0.6.1"]
     Types --> Ty["ty 0.0.56"]
     Spelling --> Repository["Repository-wide spelling"]
