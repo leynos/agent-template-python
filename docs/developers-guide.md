@@ -122,7 +122,7 @@ before adding a script to the template or to a generated project.
 
 The generated `lint` aggregate runs these targets:
 
-- `lint-python` runs Ruff 0.16.8, `interrogate --fail-under 100` for 100%
+- `lint-python` runs Ruff 0.17.8, `interrogate --fail-under 100` for 100%
   docstring coverage across `$(PYTHON_TARGETS)`, baseline Pylint, the DF12
   Python Lints v0.4.0 Pylint plugin, and Ambrleaks against `tests/`.
 - `dead-code` runs Skylos against the repository and Vulture against test

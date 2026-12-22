@@ -41,7 +41,7 @@ once, in the normal template test workflow, so they are not repeated under act.
 
 Generated projects install and run their own tooling. The baseline Python
 version is the selected `python_version` and cannot be lower than 3.12. Ruff
-0.16.8 and `ty` 0.0.56 run in isolated tools; baseline Pylint 4.0.9 uses PyPy
+0.17.8 and `ty` 0.0.56 run in isolated tools; baseline Pylint 4.0.9 uses PyPy
 3.12 for a 3.12 baseline and CPython at the baseline for newer versions. The
 DF12 Python Lints v0.4.0, Ambrleaks, Skylos, Vulture, and the duplication
 detector use an isolated Python 3.14 tool environment. `make markdownlint`
@@ -69,7 +69,7 @@ flowchart LR
     All --> Test[test]
     All --> Spelling[spelling]
 
-    Lint --> RuffCheck[ruff 0.16.8 check]
+    Lint --> RuffCheck[ruff 0.17.8 check]
     Lint --> Interrogate[interrogate --fail-under 100]
     Lint --> PylintPyPy[baseline pylint via PyPy 3.12 at 3.12 or CPython above]
     Lint --> DF12[DF12 pylint and Ambrleaks on Python 3.14]

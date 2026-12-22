@@ -40,7 +40,7 @@ def _assert_pyproject_contracts(
         "pytest",
         "interrogate",
         "pip-audit",
-        "ruff==0.16.8",
+        "ruff==0.17.8",
         "cyclopts==4.25.2",
         "pyyaml==6.0.3",
         "types-pyyaml",
