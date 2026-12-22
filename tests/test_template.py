@@ -386,7 +386,22 @@ def contract_project(
     tmp_path: Path,
     variant: ContractVariant,
 ) -> CopierProject:
-    """Render the selected contract variant with the shared Python baseline."""
+    """Render the selected contract variant with the shared Python baseline.
+
+    Parameters
+    ----------
+    copier
+        Copier fixture used to render the project.
+    tmp_path
+        Parent directory for the generated project.
+    variant
+        Destination and project answers for the selected case.
+
+    Returns
+    -------
+    CopierProject
+        Rendered project ready for contract checks.
+    """
     return render_project(
         tmp_path / variant.target_dir,
         copier,

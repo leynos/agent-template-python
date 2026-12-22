@@ -13,7 +13,20 @@ from tests.helpers.agents_contracts import (
 
 @pytest.fixture
 def guidance(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[Path, bool]:
-    """Render only the documents consumed by the guidance contracts."""
+    """Render only the documents consumed by the guidance contracts.
+
+    Parameters
+    ----------
+    request
+        Indirect pytest parameter selecting the Rust extension.
+    tmp_path
+        Temporary root for the rendered documents.
+
+    Returns
+    -------
+    tuple[Path, bool]
+        Document root and extension flag.
+    """
     rust = request.param
     templates = Path(__file__).parents[1] / "template"
     env = Environment(loader=FileSystemLoader(templates))
@@ -91,7 +104,7 @@ def test_policy_clause_required(guidance: tuple[Path, bool]) -> None:
     project, rust = guidance
     agents = (project / "AGENTS.md").read_text(encoding="utf-8")
     clause = "Refactor avoidable complexity rather than documenting it."
-    assert clause in agents
+    assert clause in agents, "missing policy clause before mutation"
     with pytest.raises(AssertionError, match="missing policy clause"):
         _assert_comments_and_deferred_work_contract(
             agents.replace(clause, ""), use_rust=rust
@@ -105,7 +118,27 @@ def test_misplaced_ignore_rule_rejected(guidance: tuple[Path, bool]) -> None:
     path = project / ".rules/python-00.md"
     text = path.read_text(encoding="utf-8")
     clause = "Use the narrowest supported rule and scope for necessary ignores."
-    assert clause in text
+    assert clause in text, "missing ignore rule before mutation"
     path.write_text(text.replace(clause, "") + "\n" + clause, encoding="utf-8")
     with pytest.raises(AssertionError):
+        assert_related_guidance(project, use_rust=rust)
+
+
+@pytest.mark.parametrize("guidance", [False], indirect=True)
+@pytest.mark.parametrize(
+    ("phrase", "message"),
+    [
+        ("configure Ruff", "missing Ruff baseline guidance"),
+        ("If Ruff still reports", "missing Ruff false-positive guidance"),
+    ],
+)
+def test_missing_ruff_guidance(
+    guidance: tuple[Path, bool], phrase: str, message: str
+) -> None:
+    """Missing clauses must fail as contract assertions before ordering checks."""
+    project, rust = guidance
+    path = project / ".rules/python-typing.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace(phrase, ""), encoding="utf-8")
+    with pytest.raises(AssertionError, match=message):
         assert_related_guidance(project, use_rust=rust)

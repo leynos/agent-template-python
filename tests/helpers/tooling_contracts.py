@@ -47,7 +47,24 @@ def assert_generated_tooling_contracts(
     use_rust: bool,
     python_version: str,
 ) -> None:
-    """Check tooling in the rendered project against its Copier answers."""
+    """Check tooling in the rendered project against its Copier answers.
+
+    Parameters
+    ----------
+    project
+        Root of the rendered project.
+    package_name
+        Expected import package name.
+    use_rust
+        Whether the Rust extension is enabled.
+    python_version
+        Minimum Python version selected in Copier.
+
+    Raises
+    ------
+    AssertionError
+        If a generated file violates its tooling contract.
+    """
     agents = read_generated_text(project / "AGENTS.md")
     makefile = read_generated_text(project / "Makefile")
     _assert_pyproject_contracts(

@@ -264,36 +264,59 @@ def assert_related_guidance(project: Path, *, use_rust: bool) -> None:
     guide = read_generated_text(project / "docs" / "developers-guide.md")
     policy = _section(guide, "Comments and deferred work")
     link = "(../AGENTS.md#comments-and-deferred-work)"
-    assert link in policy
-    assert "Reuse open local issues" in policy
-    assert "Temporary exceptions must reference an open local issue" in policy
-    assert ("prefer item-scoped `#[expect]`" in policy) is use_rust
-    assert ("#[allow" in policy) is use_rust
+    assert link in policy, "developer guide must link to the policy"
+    assert "Reuse open local issues" in policy, (
+        "missing instruction to reuse open local issues"
+    )
+    assert "Temporary exceptions must reference an open local issue" in policy, (
+        "temporary exceptions must reference an open local issue"
+    )
+    assert ("prefer item-scoped `#[expect]`" in policy) is use_rust, (
+        "expect guidance must match the extension variant"
+    )
+    assert ("#[allow" in policy) is use_rust, (
+        "allow guidance must match the extension variant"
+    )
     if use_rust:
-        assert _ALLOW_EXCEPTION in policy
+        assert _ALLOW_EXCEPTION in policy, "missing verified limitation for allow"
 
     rules = project / ".rules"
     general = read_generated_text(rules / "python-00.md")
     types = _section(general, "Python Typing Practices")
-    assert "Use `cast()` only when the underlying invariant is established." in types
+    assert "Use `cast()` only when the underlying invariant is established." in types, (
+        "missing invariant requirement for cast"
+    )
     tooling = _section(general, "Tooling and Runtime Practices")
-    assert link in tooling
+    assert link in tooling, "tooling section must link to the policy"
     assert (
         "Use the narrowest supported rule and scope for necessary ignores." in tooling
-    )
+    ), "missing narrow ignore requirement"
     documentation = _section(general, "Documentation")
-    assert link in documentation
-    assert "enforce invariants through types, validation, or tests." in documentation
+    assert link in documentation, "documentation section must link to the policy"
+    assert "enforce invariants through types, validation, or tests." in documentation, (
+        "missing invariant enforcement guidance"
+    )
 
-    typing = read_generated_text(rules / "python-typing.md")
+    _assert_typing_advice(read_generated_text(rules / "python-typing.md"))
+
+
+def _assert_typing_advice(typing: str) -> None:
+    """Check the generic example and compatibility advice in the typing rules."""
     example = typing.partition("class Box[T = int]:")[2].split("```", 1)[0]
     constructor = example.split("default_box:", 1)[0].strip()
     assert constructor.splitlines() == [
         "def __init__(self, value: T | None = None) -> None:",
         "        self.value = value",
     ], "Box must preserve the supplied value without a runtime fallback"
-    assert "type: ignore" not in example
+    assert "type: ignore" not in example, "Box must not suppress type errors"
     advice = " ".join(typing.split())
-    baseline = advice.index("configure Ruff for the supported Python baseline.")
-    assert baseline < advice.index("If Ruff still reports a false positive")
-    assert "link the local issue tracking its removal." in advice
+    baseline = advice.find("configure Ruff for the supported Python baseline.")
+    exception = advice.find("If Ruff still reports a false positive")
+    assert baseline >= 0, "missing Ruff baseline guidance"
+    assert exception >= 0, "missing Ruff false-positive guidance"
+    assert baseline < exception, (
+        "configure the Ruff baseline before suppressing diagnostics"
+    )
+    assert "link the local issue tracking its removal." in advice, (
+        "missing removal issue requirement"
+    )
