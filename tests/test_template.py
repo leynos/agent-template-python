@@ -16,16 +16,14 @@ from __future__ import annotations
 import ast
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from pytest_copier.plugin import CopierFixture
+from pytest_copier.plugin import CopierFixture, CopierProject
 from syrupy.assertion import SnapshotAssertion
 
-from tests.helpers.generated_files import (
-    parse_toml_file,
-    read_generated_text,
-)
+from tests.helpers.generated_files import read_generated_text
 from tests.helpers.rendering import (
     check_generated_import,
     read_generated_file,
@@ -369,126 +367,106 @@ def test_rust_template_custom_package(copier: CopierFixture, tmp_path: Path) -> 
     check_generated_import(proj, "custom_pkg", "hello from Rust")
 
 
+_CONTRACT_PYTHON = "3.12"
+
+
+@dataclass(frozen=True)
+class ContractVariant:
+    """Copier answers and destination for a rendered contract test."""
+
+    target_dir: str
+    project_name: str
+    package_name: str
+    use_rust: bool
+
+
+@pytest.fixture
+def contract_project(
+    copier: CopierFixture,
+    tmp_path: Path,
+    variant: ContractVariant,
+) -> CopierProject:
+    """Render the selected contract variant with the shared Python baseline.
+
+    Parameters
+    ----------
+    copier
+        Copier fixture used to render the project.
+    tmp_path
+        Parent directory for the generated project.
+    variant
+        Destination and project answers for the selected case.
+
+    Returns
+    -------
+    CopierProject
+        Rendered project ready for contract checks.
+    """
+    return render_project(
+        tmp_path / variant.target_dir,
+        copier,
+        project_name=variant.project_name,
+        package_name=variant.package_name,
+        use_rust=variant.use_rust,
+        python_version=_CONTRACT_PYTHON,
+    )
+
+
 @pytest.mark.parametrize(
-    ("target_dir", "project_name", "package_name", "use_rust"),
+    "variant",
     [
-        ("tooling-pure", "ToolingPure", "tooling_pure", False),
-        ("tooling-rust", "ToolingRust", "tooling_rust", True),
+        ContractVariant("tooling-pure", "ToolingPure", "tooling_pure", False),
+        ContractVariant("tooling-rust", "ToolingRust", "tooling_rust", True),
     ],
 )
 def test_generated_tooling_contracts(
-    copier: CopierFixture,
-    tmp_path: Path,
-    target_dir: str,
-    project_name: str,
-    package_name: str,
-    use_rust: bool,
+    contract_project: CopierProject,
+    variant: ContractVariant,
 ) -> None:
     """Generated variants expose the expected Python and optional Rust tooling.
 
     Parameters
     ----------
-    copier
-        ``pytest-copier`` fixture used to render the template.
-    tmp_path
-        Temporary directory where the rendered project is created.
-    target_dir
-        Temporary project directory name for the rendered variant.
-    project_name
-        Project name answer passed to Copier.
-    package_name
-        Package name answer passed to Copier.
-    use_rust
-        Whether the rendered variant includes the optional Rust extension.
+    contract_project
+        Rendered project for the selected contract variant.
+    variant
+        Expected package and extension settings.
 
     Returns
     -------
     None
         The test passes when the generated tooling contracts are satisfied.
     """
-    python_version = "3.12"
-    project = render_project(
-        tmp_path / target_dir,
-        copier,
-        project_name=project_name,
-        package_name=package_name,
-        use_rust=use_rust,
-        python_version=python_version,
-    )
-
-    run_quality_gates(project)
-    project.run("uv tool run mbake validate Makefile")
-
-    pyproject = parse_toml_file(project / "pyproject.toml")
-    agents = read_generated_text(project / "AGENTS.md")
-    makefile = read_generated_text(project / "Makefile")
-    ci_workflow = read_generated_text(project / ".github" / "workflows" / "ci.yml")
-    coverage_main_workflow = read_generated_text(
-        project / ".github" / "workflows" / "coverage-main.yml"
-    )
-    assert not (project / ".github" / "workflows" / "act-validation.yml").exists(), (
-        "expected generated projects to ship no act-validation workflow; the "
-        "template's own tests exercise the rendered workflows through act"
-    )
-    release_workflow = read_generated_text(
-        project / ".github" / "workflows" / "release.yml"
-    )
-    build_wheels_workflow = read_generated_text(
-        project / ".github" / "workflows" / "build-wheels.yml"
-    )
-    build_wheels_action = read_generated_text(
-        project / ".github" / "actions" / "build-wheels" / "action.yml"
-    )
-    pure_wheel_action = read_generated_text(
-        project / ".github" / "actions" / "pure-python-wheel" / "action.yml"
-    )
+    run_quality_gates(contract_project)
+    contract_project.run("uv tool run mbake validate Makefile")
 
     assert_generated_tooling_contracts(
-        package_name=package_name,
-        agents=agents,
-        pyproject=pyproject,
-        makefile=makefile,
-        ci_workflow=ci_workflow,
-        coverage_main_workflow=coverage_main_workflow,
-        release_workflow=release_workflow,
-        build_wheels_workflow=build_wheels_workflow,
-        build_wheels_action=build_wheels_action,
-        pure_wheel_action=pure_wheel_action,
-        use_rust=use_rust,
+        project=contract_project.path,
+        package_name=variant.package_name,
+        use_rust=variant.use_rust,
+        python_version=_CONTRACT_PYTHON,
     )
 
 
 @pytest.mark.parametrize(
-    ("target_dir", "project_name", "package_name", "use_rust"),
+    "variant",
     [
-        ("workflow-pure", "WorkflowPure", "workflow_pure", False),
-        ("workflow-rust", "WorkflowRust", "workflow_rust", True),
+        ContractVariant("workflow-pure", "WorkflowPure", "workflow_pure", False),
+        ContractVariant("workflow-rust", "WorkflowRust", "workflow_rust", True),
     ],
 )
 def test_generated_github_workflows_match_act_validation_contract(
-    copier: CopierFixture,
-    tmp_path: Path,
-    target_dir: str,
-    project_name: str,
-    package_name: str,
-    use_rust: bool,
+    contract_project: CopierProject,
+    variant: ContractVariant,
 ) -> None:
     """Rendered workflows expose stable black-box inputs for act validation.
 
     Parameters
     ----------
-    copier
-        ``pytest-copier`` fixture used to render the template.
-    tmp_path
-        Temporary directory where the rendered project is created.
-    target_dir
-        Temporary project directory name for the rendered variant.
-    project_name
-        Project name answer passed to Copier.
-    package_name
-        Package name answer passed to Copier.
-    use_rust
-        Whether the rendered variant includes the optional Rust extension.
+    contract_project
+        Rendered project for the selected contract variant.
+    variant
+        Expected package and extension settings.
 
     Returns
     -------
@@ -496,16 +474,11 @@ def test_generated_github_workflows_match_act_validation_contract(
         The test passes when the generated CI coverage action contract matches
         the act validation expectations.
     """
-    project = render_project(
-        tmp_path / target_dir,
-        copier,
-        project_name=project_name,
-        package_name=package_name,
-        use_rust=use_rust,
+    ci_workflow = read_generated_text(
+        contract_project / ".github" / "workflows" / "ci.yml"
     )
-    ci_workflow = read_generated_text(project / ".github" / "workflows" / "ci.yml")
     assert_ci_coverage_action_contract(
         ci_workflow=ci_workflow,
-        package_name=package_name,
-        use_rust=use_rust,
+        package_name=variant.package_name,
+        use_rust=variant.use_rust,
     )

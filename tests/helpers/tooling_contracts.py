@@ -1,6 +1,6 @@
 """Orchestrate rendered tooling contracts for generated project variants.
 
-This module keeps the public test-helper API stable while delegating
+This module reads the rendered project and delegates
 domain-specific assertions to focused helper modules:
 ``pyproject_contracts``, ``agents_contracts``, ``makefile_contracts``,
 ``ci_contracts``, ``release_contracts``, and ``wheel_contracts``.  Top-level
@@ -10,11 +10,12 @@ to own one contract domain.
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
 
 from tests.helpers.agents_contracts import (
     _assert_agents_contracts,
     _assert_agents_make_targets_mirror_makefile,
+    assert_related_guidance,
 )
 from tests.helpers.ci_contracts import (
     _assert_ci_workflow_contracts,
@@ -22,6 +23,7 @@ from tests.helpers.ci_contracts import (
     assert_ci_coverage_action_contract,
     assert_coverage_main_workflow_contract,
 )
+from tests.helpers.generated_files import parse_toml_file, read_generated_text
 from tests.helpers.makefile_contracts import (
     _assert_makefile_contracts,
     assert_common_make_targets,
@@ -40,109 +42,79 @@ __all__ = [
 
 def assert_generated_tooling_contracts(
     *,
+    project: Path,
     package_name: str,
-    agents: str,
-    pyproject: dict[str, Any],
-    makefile: str,
-    ci_workflow: str,
-    coverage_main_workflow: str,
-    release_workflow: str,
-    build_wheels_workflow: str,
-    build_wheels_action: str,
-    pure_wheel_action: str,
     use_rust: bool,
-    python_version: str = "3.12",
+    python_version: str,
 ) -> None:
-    """Assert generated Python/Rust tooling contracts from one validator.
+    """Check tooling in the rendered project against its Copier answers.
 
     Parameters
     ----------
-    package_name : str
-        Generated Python import package name.
-    python_version : str, default="3.12"
-        Minimum supported Python version used to render the project, matched
-        against the generated ``requires-python`` constraint.
-    agents : str
-        UTF-8 text of the generated ``AGENTS.md`` file.
-    pyproject : dict[str, Any]
-        Parsed generated ``pyproject.toml`` mapping.
-    makefile : str
-        UTF-8 text of the generated Makefile.
-    ci_workflow : str
-        UTF-8 text of the generated CI workflow.
-    coverage_main_workflow : str
-        UTF-8 text of the generated push-to-main coverage upload workflow.
-    release_workflow : str
-        UTF-8 text of the generated release workflow.
-    build_wheels_workflow : str
-        UTF-8 text of the generated build-wheels workflow.
-    build_wheels_action : str
-        UTF-8 text of the generated build-wheels composite action.
-    pure_wheel_action : str
-        UTF-8 text of the generated pure-wheel composite action.
-    use_rust : bool
-        Whether the rendered variant includes the optional Rust extension.
-
-    Returns
-    -------
-    None
-        The helper returns after all generated tooling contracts pass.
+    project
+        Root of the rendered project.
+    package_name
+        Expected import package name.
+    use_rust
+        Whether the Rust extension is enabled.
+    python_version
+        Minimum Python version selected in Copier.
 
     Raises
     ------
     AssertionError
-        Raised when any generated tooling, workflow, or packaging contract is
-        missing or variant-inconsistent.
-
-    Examples
-    --------
-    Validate generated contracts after rendering a project::
-
-        assert_generated_tooling_contracts(
-            package_name="example_pkg",
-            agents=agents,
-            pyproject=pyproject,
-            makefile=makefile,
-            ci_workflow=ci_workflow,
-            coverage_main_workflow=coverage_main_workflow,
-            release_workflow=release_workflow,
-            build_wheels_workflow=build_wheels_workflow,
-            build_wheels_action=build_wheels_action,
-            pure_wheel_action=pure_wheel_action,
-            use_rust=False,
-        )
+        If a generated file violates its tooling contract.
     """
-    parsed_ci_workflow = _parse_ci_workflow(ci_workflow)
+    agents = read_generated_text(project / "AGENTS.md")
+    makefile = read_generated_text(project / "Makefile")
     _assert_pyproject_contracts(
         package_name=package_name,
-        pyproject=pyproject,
+        pyproject=parse_toml_file(project / "pyproject.toml"),
         use_rust=use_rust,
         python_version=python_version,
     )
-    _assert_agents_contracts(agents)
+    _assert_agents_contracts(agents, use_rust=use_rust)
+    assert_related_guidance(project, use_rust=use_rust)
     _assert_agents_make_targets_mirror_makefile(
         agents=agents,
         makefile=makefile,
-        package_name=package_name,
         use_rust=use_rust,
     )
     _assert_makefile_contracts(makefile=makefile, use_rust=use_rust)
+    _assert_project_workflows(project / ".github", package_name, use_rust=use_rust)
+
+
+def _assert_project_workflows(
+    github: Path, package_name: str, *, use_rust: bool
+) -> None:
+    """Validate the rendered workflows and the composite actions they use."""
+    workflows = github / "workflows"
+    actions = github / "actions"
+    assert not (workflows / "act-validation.yml").exists(), (
+        "expected generated projects to ship no act-validation workflow; the "
+        "template's own tests exercise the rendered workflows through act"
+    )
+    ci_workflow = read_generated_text(workflows / "ci.yml")
     _assert_ci_workflow_contracts(
-        parsed_ci_workflow=parsed_ci_workflow,
+        parsed_ci_workflow=_parse_ci_workflow(ci_workflow),
         ci_workflow=ci_workflow,
         use_rust=use_rust,
     )
     assert_coverage_main_workflow_contract(
-        coverage_main_workflow=coverage_main_workflow,
+        coverage_main_workflow=read_generated_text(workflows / "coverage-main.yml"),
         package_name=package_name,
         use_rust=use_rust,
     )
     _assert_release_workflow_contracts(
-        release_workflow=release_workflow,
+        release_workflow=read_generated_text(workflows / "release.yml"),
         use_rust=use_rust,
     )
     _assert_wheel_workflow_contracts(
-        build_wheels_workflow=build_wheels_workflow,
-        build_wheels_action=build_wheels_action,
-        pure_wheel_action=pure_wheel_action,
+        build_wheels_workflow=read_generated_text(workflows / "build-wheels.yml"),
+        build_wheels_action=read_generated_text(
+            actions / "build-wheels" / "action.yml"
+        ),
+        pure_wheel_action=read_generated_text(
+            actions / "pure-python-wheel" / "action.yml"
+        ),
     )

@@ -398,13 +398,24 @@ error context.
 - `require_mapping` / `require_sequence` extract nested keys from a parsed
   mapping, failing with a schema-path message when absent or the wrong type.
 
+**`tests/helpers/agents_contracts.py`** — rendered guidance contracts.
+
+- The module checks the deferred-work policy in `AGENTS.md` and compares its
+  documented commands with the generated Makefile.
+- `assert_related_guidance(project, *, use_rust)` reads the developer guide and
+  Python rules from the rendered project root. It checks the local tracking
+  policy, the generic constructor example and Ruff baseline guidance. It
+  requires Rust diagnostic guidance exactly when `use_rust` is true. A contract
+  violation raises `AssertionError`.
+
 **`tests/helpers/tooling_contracts.py`** — generated tooling contract
 assertions.
 
 - `assert_common_make_targets` validates Makefile targets shared by all
   generated variants.
 - `assert_generated_tooling_contracts` is the single entry-point that
-  validates packaging configuration, AGENTS.md guidance, Makefile wiring, CI
+  takes the rendered project root, package name, Rust flag and Python version.
+  It validates packaging configuration, AGENTS.md guidance, Makefile wiring, CI
   and release workflow structure, and wheel workflow/action contracts.
 - `assert_ci_coverage_action_contract` validates the shared coverage action
   step and its inputs, including optional Rust cargo-manifest inputs.

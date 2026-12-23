@@ -48,6 +48,40 @@ Run `make audit` as the dependency vulnerability gate. It runs `pip-audit` for
 Python dependencies, and Rust-enabled projects also run `cargo audit` from the
 `rust_extension` crate directory.
 
+## Comments and deferred work
+
+Follow the
+[comments and deferred-work policy](../AGENTS.md#comments-and-deferred-work)
+when writing or reviewing implementation comments and diagnostic suppressions.
+The local issue tracker records deferred work; comments are not a backlog.
+Reuse open local issues and reference them using the marker syntax accepted by
+Ruff, keeping the issue reference local even when an upstream issue blocks the
+work.
+
+For an external blocker, record the upstream link, affected dependency or
+compiler and its supported versions, and the condition for removal in the local
+tracking issue. A merged upstream change, a released fix, and a fix available
+within the project's supported version range are different events. Verify
+downstream eligibility when touching the affected code or updating a
+dependency. Remove fixed workarounds and stale markers, or update the local
+issue with the remaining blocker. Do not reopen completed work merely because a
+comment remains.
+
+Use the narrowest applicable Ruff, Pylint, or type-checker suppression and
+justify the specific constraint. Apply the same policy to dead-code allowlists:
+record only genuine exceptions with precise reasons, not unused code that can
+be removed. Temporary exceptions must reference an open local issue tracking
+their removal; permanent exceptions need a justification but not an artificial
+TODO or FIXME. Preserve the required docstrings and contractual documentation.
+{% if use_rust %}
+
+For the Rust extension, prefer item-scoped `#[expect]` attributes with a
+`reason`. Use a narrowly scoped `#[allow(lint, reason = "...")]` only as a last
+resort when a verified toolchain or macro limitation prevents an expectation.
+Give enduring diagnostic exceptions a specific reason and link temporary
+exceptions to an open local issue. Preserve Rustdoc and `SAFETY` explanations.
+{% endif %}
+
 ## Automation scripts
 
 The [Scripting standards](scripting-standards.md) document provides guidance

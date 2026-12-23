@@ -43,10 +43,10 @@ select = [
     "TID",      # Some good import practices
     "TC",       # Enforce importing certain types in a TYPE_CHECKING block
     "PTH",      # Use pathlib instead of os.path
-    "TD",       # Be diligent with TODO comments
+    "TD",       # Enforce action-marker syntax
     "A",        # detect shadowed builtins
     "BLE",      # disallow catch-all exceptions
-    "S",        # disallow things like "exec"; also restricts "assert" but I just NOQA it when I really need it
+    "S",        # Security-related diagnostics
     "DTZ",      # require strict timezone manipulation with datetime
     "FBT",      # detect boolean traps
     "N",        # enforce naming conventions, e.g. ClassName vs function_name

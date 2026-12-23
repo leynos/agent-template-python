@@ -114,15 +114,18 @@ Allow generic classes/functions to fall back to default types when no specific
 type is provided.
 
 ```python
-T = typing.TypeVar("T", default=int)
+class Box[T = int]:
+    def __init__(self, value: T | None = None) -> None:
+        self.value = value
 
-class Box[T]:
-    def __init__(self, value: T | None = None):
-        # Fallback to the TypeVar default (int in this example)
-        self.value: T = value if value is not None else int()  # type: ignore[arg-type]
+
+default_box: Box = Box()
+text_box: Box[str] = Box("contents")
 ```
 
-This makes APIs more ergonomic while retaining type safety.
+A default type parameter supplies a type argument, not a runtime value. An
+explicit type argument may be incompatible with the default type, so do not use
+a diagnostic suppression to fabricate a value for an arbitrary `T`.
 
 ## Standard Library Generics (PEP 585)
 
@@ -156,10 +159,12 @@ type StrDict = dict[str, str]
 
 This replaces `StrDict = TypeAlias = ...` and is preferred in modern Python.
 
-When compatibility with Python < 3.12 is required, keep the older
-`typing.TypeAlias` syntax and add `# noqa: UP040` so `ruff` does not flag it.
-Place alias definitions after the import block and group shared aliases in
-`bournemouth.types` to avoid duplication.
+When compatibility with Python versions before 3.12 is required, keep the older
+`typing.TypeAlias` syntax and configure Ruff for the supported Python baseline.
+If Ruff still reports a false positive, use a rule-scoped suppression with the
+specific compatibility constraint as its justification. If the exception is
+temporary, link the local issue tracking its removal. Place alias definitions
+after the import block and group shared aliases to avoid duplication.
 
 ## `from __future__ import annotations`
 
