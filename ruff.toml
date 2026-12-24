@@ -1,0 +1,3 @@
+# Ruff assumes an older Python when none is declared, and then sorts standard
+# library modules such as tomllib as third-party imports.
+target-version = "py313"
