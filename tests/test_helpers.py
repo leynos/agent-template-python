@@ -632,6 +632,12 @@ def test_parent_makefile_typecheck_invokes_pinned_ty(tmp_path: Path) -> None:
     )
 
 
+_UPLOAD_GUARD = (
+    "steps.codescene_token.outputs.available == 'true' "
+    "&& github.ref == 'refs/heads/main'"
+)
+
+
 def _coverage_main_workflow(*, guard: str, rust_setup: str = "") -> str:
     """Return a minimal generated coverage-main workflow for contract tests."""
     return f"""\
@@ -678,9 +684,7 @@ def test_coverage_main_workflow_contract_validates_guarded_upload() -> None:
         accepted and an unguarded upload is rejected.
     """
     assert_coverage_main_workflow_contract(
-        coverage_main_workflow=_coverage_main_workflow(
-            guard="env.CS_ACCESS_TOKEN != ''"
-        ),
+        coverage_main_workflow=_coverage_main_workflow(guard=_UPLOAD_GUARD),
         package_name="helper_pkg",
         use_rust=False,
     )
@@ -715,9 +719,7 @@ def test_coverage_main_workflow_contract_requires_rust_setup() -> None:
         match="expected Rust variant coverage-main to pass the extension manifest",
     ):
         assert_coverage_main_workflow_contract(
-            coverage_main_workflow=_coverage_main_workflow(
-                guard="env.CS_ACCESS_TOKEN != ''"
-            ),
+            coverage_main_workflow=_coverage_main_workflow(guard=_UPLOAD_GUARD),
             package_name="helper_pkg",
             use_rust=True,
         )
@@ -733,7 +735,7 @@ def test_coverage_main_workflow_contract_requires_rust_setup() -> None:
         "          doctests: 'true'\n"
     )
     workflow = _coverage_main_workflow(
-        guard="env.CS_ACCESS_TOKEN != ''", rust_setup=rust_setup
+        guard=_UPLOAD_GUARD, rust_setup=rust_setup
     ).replace(
         "          with-ratchet: 'true'\n",
         "          with-ratchet: 'true'\n" + rust_manifest + rust_scope,
@@ -762,7 +764,7 @@ def test_coverage_main_workflow_contract_accepts_any_pinned_sha_rejects_branch_r
         40-hex commit SHA is accepted (Dependabot owns the SHA value) and a
         workflow pinned to a mutable branch ref is rejected.
     """
-    workflow = _coverage_main_workflow(guard="env.CS_ACCESS_TOKEN != ''")
+    workflow = _coverage_main_workflow(guard=_UPLOAD_GUARD)
 
     dependabot_bumped_workflow = workflow.replace(
         _TEST_ACTION_SHA,
@@ -821,7 +823,7 @@ jobs:
         with:
           output-path: coverage.xml
           format: cobertura
-          publish-artefact: ${{{{ env.ACT != 'true' }}}}
+          publish-artefact: 'false'
           with-ratchet: 'true'
 {coverage_inputs}\
 """

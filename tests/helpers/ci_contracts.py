@@ -346,7 +346,6 @@ def assert_ci_coverage_action_contract(
         )
     """
     parsed_ci_workflow = _parse_ci_workflow(ci_workflow)
-    assert_coverage_publication_contract(ci_workflow, "CI workflow")
     jobs = require_mapping(parsed_ci_workflow, "jobs", "CI workflow")
     lint_test = require_mapping(jobs, "lint-test", "CI workflow jobs")
     steps = require_sequence(lint_test, "steps", "CI lint-test job")
@@ -494,7 +493,8 @@ def assert_coverage_main_workflow_contract(
         "expected coverage-main to use the shared upload action pinned to a "
         f"40-hex commit SHA, got {upload_uses!r}"
     )
-    assert upload_step.get("if") == "env.CS_ACCESS_TOKEN != ''", (
+    upload_guard = str(upload_step.get("if"))
+    assert ".outputs.available == 'true'" in upload_guard, (
         "expected the CodeScene upload to skip when the access token is absent"
     )
     upload_inputs = require_mapping(upload_step, "with", "CodeScene upload step")
@@ -549,7 +549,6 @@ def _assert_ci_workflow_contracts(
     jobs = require_mapping(parsed_ci_workflow, "jobs", "CI workflow")
     lint_test = require_mapping(jobs, "lint-test", "CI workflow jobs")
     steps = require_sequence(lint_test, "steps", "CI lint-test job")
-    assert_coverage_publication_contract(ci_workflow, "CI workflow")
     assert_go_toolchain_contract(
         ci_workflow,
         "CI workflow",

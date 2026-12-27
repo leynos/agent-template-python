@@ -21,10 +21,8 @@ concurrency:
 jobs:
   lint-test:
     runs-on: ubuntu-latest
-    env:
-      CS_ACCESS_TOKEN: ${{ "{{" }} secrets.CS_ACCESS_TOKEN {{ "}}" }}
-      CODESCENE_CLI_SHA256: ${{ "{{" }} vars.CODESCENE_CLI_SHA256 {{ "}}" }}
 {% if use_rust %}
+    env:
       WHITAKER_INSTALLER_VERSION: '0.2.11'
       CARGO_TERM_COLOR: always
       BUILD_PROFILE: debug
@@ -34,8 +32,7 @@ jobs:
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4
         with:
           persist-credentials: false
-          # Full history so a future `cs-coverage check` can reach the
-          # pull request's merge base (see the deferred gate note below).
+          # Full history, so a step can reach the pull request's merge base.
           fetch-depth: 0
 
       - name: Set up Python
@@ -124,21 +121,11 @@ jobs:
       # own coverage (and advance the ratchet baseline) via
       # coverage-main.yml, so generating it here as well would duplicate
       # the work and the CodeScene upload for the same commit.
-      # The changed-line `cs-coverage check` gate is deliberately not wired
-      # in yet: CodeScene rejects `cs-coverage check` for any project whose
-      # coverage-gates configuration is absent ("Lacks the gates
-      # configuration."), which is a CodeScene-side, per-project setting
-      # rather than a CI defect. Once this repo is onboarded to CodeScene
-{% if codescene_project_id %}
-      # (project {{ codescene_project_id }}) and coverage-main.yml has
-      # uploaded to main at least once, add a `mode: check` step guarded on
-      # `CS_ACCESS_TOKEN != ''` with
-      # `project-url: https://api.codescene.io/v2/projects/{{ codescene_project_id }}`.
-{%- else %}
-      # — set the `codescene_project_id` copier answer — and coverage-main.yml
-      # has uploaded to main at least once, add a `mode: check` step guarded
-      # on `CS_ACCESS_TOKEN != ''` with the project's
-      # `project-url: https://api.codescene.io/v2/projects/<id>`.
+      # Nothing here contacts CodeScene or receives its token: coverage-main.yml
+      # is the only publisher, and the ratchet gates pull-request coverage from
+      # this repository's own baseline.
+{%- if codescene_project_id %}
+      # Published to CodeScene project {{ codescene_project_id }}.
 {%- endif %}
 
       - name: Test and Measure Coverage
@@ -148,7 +135,7 @@ jobs:
           output-path: coverage.xml
           format: cobertura
           artefact-name-suffix: {{ package_name | lower | replace("_", "-") }}
-          publish-artefact: ${{ "{{" }} env.ACT != 'true' {{ "}}" }}
+          publish-artefact: 'false'
           with-ratchet: 'true'
 {% if use_rust %}
           cargo-manifest: rust_extension/Cargo.toml
