@@ -92,3 +92,9 @@ flowchart LR
 
 Run `make audit` separately to check Python dependencies with `pip-audit` and,
 when Rust is enabled, Rust dependencies with `cargo audit`.
+
+## YAML and workflow linting
+
+`make lint` runs `make yamllint`, which lints every tracked YAML file strictly,
+and `make actionlint`. CI runs those two targets directly, with the tools from
+the shared `install-yaml-lint` action.
