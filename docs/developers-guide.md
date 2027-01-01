@@ -79,9 +79,13 @@ estate expression:
 ```yaml
 runs-on: >-
   ${{ (github.event.pull_request.head.repo.fork
-  || github.event.pull_request.user.login == 'dependabot[bot]')
+  || github.event.pull_request.user.login == 'dependabot[bot]'
+  || vars.UBICLOUD_RUNNERS == 'off')
   && 'ubuntu-latest' || 'ubicloud-standard-4' }}
 ```
+
+Setting the repository variable `UBICLOUD_RUNNERS` to `off` sends the job to
+the hosted runner as well. Nothing changes while the variable is unset.
 
 A pull request from a fork cannot obtain an Ubicloud runner, so it falls back to
 `ubuntu-latest`. So does a pull request Dependabot opened: hosted minutes cost
@@ -95,11 +99,8 @@ nested act containers filled a `standard-2` runner (`ENOSPC`), and on
 `standard-4` the act step used about 10 GB of 83 GB free. An Ubicloud runner is
 a self-hosted just-in-time runner, so GitHub's six-hour cap for hosted jobs
 does not bound it; the job states its own `timeout-minutes: 45`, about twice
-its measured 21 minutes. `tests/test_parent_runner_placement.py` evaluates the
-expression for a push, a same-repository pull request, a fork and a Dependabot
-pull request, rejects a literal label, inverted arms, another label, another
-condition, a missing Dependabot arm and an actor test, and asserts an exact
-inventory of the jobs that can land on Ubicloud with their ceilings.
+its measured 21 minutes. `tests/test_parent_runner_placement.py` asserts an
+exact inventory of the jobs that can land on Ubicloud with their ceilings.
 
 ## Makefile Template
 
