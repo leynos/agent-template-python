@@ -108,6 +108,10 @@ def _run_lint_actions(
     """
     make = shutil.which("make")
     assert make is not None, "Actions contract tests require make"
+    # lint-actions lints the tracked YAML files, so the render must be a
+    # repository with them added.
+    for arguments in (("init", "--quiet"), ("add", "--all")):
+        subprocess.run(["git", *arguments], cwd=project, env=environment, check=True)
     return subprocess.run(
         [
             make,

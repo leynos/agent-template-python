@@ -64,6 +64,12 @@ jobs:
         with:
           version: "0.6.1"
 
+      - name: Install the YAML lint tools
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+
+      - name: Lint YAML and workflows
+        run: make yamllint actionlint
+
       - name: Run template tests
         run: make test
 

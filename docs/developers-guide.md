@@ -321,6 +321,11 @@ If a workflow's behaviour genuinely depends on a feature only present from a
 particular commit onwards, express that as a comment or a changelog note, not
 as a test assertion on the SHA string.
 
+## YAML and workflow linting
+
+CI runs `make yamllint` and `make actionlint` directly, with the tools from the
+shared `install-yaml-lint` action.
+
 ## Shared Spelling Configuration
 
 [ADR-006](adrs/adr-0006-shared-typos-config-builder-gate.md) records the shared
