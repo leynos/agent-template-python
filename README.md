@@ -96,5 +96,4 @@ when Rust is enabled, Rust dependencies with `cargo audit`.
 ## YAML and workflow linting
 
 `make lint` runs `make yamllint`, which lints every tracked YAML file strictly,
-and `make actionlint`. CI runs those two targets directly, with the tools from
-the shared `install-yaml-lint` action.
+and `make actionlint`.
